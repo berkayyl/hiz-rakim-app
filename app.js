@@ -3,6 +3,8 @@
 
   // ===== Sabitler =====
   const SPEED_MIN_KMH = 2; // 2 km/s altı GPS sapmasını 0 olarak göster
+  const TRIP_MAX_ACCURACY_M = 50; // Yol bilgisayarı mesafe kaydı için en fazla 50 m GPS doğruluğu
+  const TRIP_MAX_SEGMENT_SPEED_MS = 120; // Aşırı GPS sıçramalarını filtrele (~432 km/s)
   const GEOCODE_INTERVAL_MS = 30000; // 30 saniyede bir güncelleme
   const GEOCODE_DISTANCE_M = 500; // 500 metre hareket edildiğinde güncelleme
   const WEATHER_INTERVAL_MS = 10 * 60 * 1000; // 10 dakikada bir güncelleme
@@ -11,11 +13,16 @@
 
   // ===== DOM Referansları =====
   const appEl = document.getElementById('app');
+  const clockDisplayEl = document.getElementById('clock-display');
   const speedValueEl = document.getElementById('speed-value');
   const altitudeValueEl = document.getElementById('altitude-value');
   const weatherCardEl = document.getElementById('weather-card');
   const weatherIconEl = document.getElementById('weather-icon');
   const weatherTempEl = document.getElementById('weather-temp');
+  const tripDistanceEl = document.getElementById('trip-distance');
+  const tripMaxSpeedEl = document.getElementById('trip-max-speed');
+  const tripAvgSpeedEl = document.getElementById('trip-avg-speed');
+  const tripDurationEl = document.getElementById('trip-duration');
   const gpsDotEl = document.getElementById('gps-dot');
   const gpsAccuracyEl = document.getElementById('gps-accuracy');
   const locationTextEl = document.getElementById('location-text');
@@ -28,6 +35,7 @@
   const iconFullscreenEnter = document.getElementById('icon-fullscreen-enter');
   const iconFullscreenExit = document.getElementById('icon-fullscreen-exit');
   const btnHud = document.getElementById('btn-hud');
+  const btnResetTrip = document.getElementById('btn-reset-trip');
 
   // ===== Uygulama Durumu =====
   let watchId = null;
@@ -41,6 +49,12 @@
   let lastWeatherTime = 0;
   let lastKnownWeather = null;
   let isFetchingWeather = false;
+
+  // Yol bilgisayarı (Trip) durumu
+  let tripDistanceMeters = 0;
+  let tripMaxSpeedKmh = 0;
+  let tripStartTime = null;
+  let lastTripPoint = null;
 
   let wakeLockSentinel = null;
   let wakeLockWanted = true;
@@ -347,6 +361,132 @@
     }
   }
 
+  // ===== Dijital Saat & Yol Bilgisayarı (Trip) =====
+  function pad2(n) {
+    return String(n).padStart(2, '0');
+  }
+
+  function updateClock() {
+    const now = new Date();
+    const formatted = `${pad2(now.getHours())}:${pad2(now.getMinutes())}`;
+    if (clockDisplayEl.textContent !== formatted) {
+      clockDisplayEl.textContent = formatted;
+      clockDisplayEl.setAttribute('datetime', formatted);
+    }
+  }
+
+  function formatTripDuration(elapsedSeconds) {
+    const totalSec = Math.max(0, Math.floor(elapsedSeconds));
+    if (totalSec < 3600) {
+      const mins = Math.floor(totalSec / 60);
+      const secs = totalSec % 60;
+      return `${pad2(mins)}:${pad2(secs)}`;
+    }
+    const hours = Math.floor(totalSec / 3600);
+    const mins = Math.floor((totalSec % 3600) / 60);
+    return `${pad2(hours)}:${pad2(mins)}`;
+  }
+
+  function renderTripMetrics() {
+    const distanceKm = tripDistanceMeters / 1000;
+    tripDistanceEl.textContent = distanceKm.toFixed(1);
+    tripMaxSpeedEl.textContent = String(tripMaxSpeedKmh);
+
+    if (tripStartTime === null) {
+      tripAvgSpeedEl.textContent = '0';
+      tripDurationEl.textContent = '00:00';
+      return;
+    }
+
+    const elapsedSec = Math.max(0, (Date.now() - tripStartTime) / 1000);
+    tripDurationEl.textContent = formatTripDuration(elapsedSec);
+
+    if (elapsedSec >= 1 && tripDistanceMeters > 0) {
+      const avgKmh = Math.round((tripDistanceMeters / 1000) / (elapsedSec / 3600));
+      tripAvgSpeedEl.textContent = String(avgKmh);
+    } else {
+      tripAvgSpeedEl.textContent = '0';
+    }
+  }
+
+  function updateTripFromPosition(lat, lon, rawSpeedMs, speedKmh, accuracy) {
+    const rawSpeedKmh =
+      typeof rawSpeedMs === 'number' && Number.isFinite(rawSpeedMs) && rawSpeedMs >= 0
+        ? rawSpeedMs * 3.6
+        : 0;
+    const hasGoodAccuracy =
+      typeof accuracy === 'number' &&
+      Number.isFinite(accuracy) &&
+      accuracy < TRIP_MAX_ACCURACY_M;
+    const isMoving = rawSpeedKmh > SPEED_MIN_KMH;
+    const now = Date.now();
+
+    if (hasGoodAccuracy && isMoving) {
+      if (tripStartTime === null) {
+        tripStartTime = now;
+      }
+
+      if (speedKmh > tripMaxSpeedKmh) {
+        tripMaxSpeedKmh = speedKmh;
+      }
+
+      if (lastTripPoint) {
+        const segmentMeters = haversineMeters(
+          lastTripPoint.lat,
+          lastTripPoint.lon,
+          lat,
+          lon
+        );
+        const dtSec = Math.max(0.1, (now - lastTripPoint.time) / 1000);
+        const impliedSpeedMs = segmentMeters / dtSec;
+
+        if (segmentMeters > 0 && impliedSpeedMs <= TRIP_MAX_SEGMENT_SPEED_MS) {
+          tripDistanceMeters += segmentMeters;
+        }
+      }
+
+      lastTripPoint = { lat, lon, time: now };
+    } else {
+      // Dururken veya GPS doğruluğu zayıfken sahte mesafe birikmesini engelle
+      lastTripPoint = null;
+    }
+
+    renderTripMetrics();
+  }
+
+  function resetTrip() {
+    tripDistanceMeters = 0;
+    tripMaxSpeedKmh = 0;
+    tripStartTime = null;
+    lastTripPoint = null;
+    renderTripMetrics();
+
+    // Kısa dokunsal/görsel geri bildirim
+    btnResetTrip.classList.add('flash-active');
+    setTimeout(() => {
+      btnResetTrip.classList.remove('flash-active');
+    }, 350);
+  }
+
+  function startClockAndTripTicker() {
+    updateClock();
+    renderTripMetrics();
+
+    setInterval(() => {
+      updateClock();
+      if (tripStartTime !== null) {
+        renderTripMetrics();
+      }
+    }, 1000);
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        updateClock();
+        renderTripMetrics();
+      }
+    });
+  }
+
   // ===== GPS Takibi =====
   function showStatusBanner(message) {
     statusBannerTextEl.textContent = message;
@@ -371,6 +511,9 @@
     // Hız
     const speedKmh = computeSpeedKmh(speed);
     speedValueEl.textContent = String(speedKmh);
+
+    // Yol bilgisayarı (Trip) güncelleme
+    updateTripFromPosition(latitude, longitude, speed, speedKmh, accuracy);
 
     // Rakım
     altitudeValueEl.textContent = formatAltitude(altitude);
@@ -627,7 +770,9 @@
     });
 
     btnRetryGps.addEventListener('click', startGpsWatch);
+    btnResetTrip.addEventListener('click', resetTrip);
 
+    startClockAndTripTicker();
     setupWakeLock();
     setupFullscreen();
     setupHudMode();

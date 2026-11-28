@@ -70,13 +70,31 @@ body {
   transition: transform 0.25s ease;
 }
 
-/* ===== Üst Bar: Konum + GPS Doğruluğu ===== */
+/* ===== Üst Bar: Dijital Saat, GPS Doğruluğu ve Konum ===== */
 .top-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+
+.top-bar-primary {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
   width: 100%;
+}
+
+.clock-display {
+  font-size: clamp(1.9rem, 8vw, 2.75rem);
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+  white-space: nowrap;
 }
 
 .location-pill,
@@ -87,12 +105,12 @@ body {
   background-color: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-pill);
-  padding: 9px 14px;
-  min-height: 40px;
+  padding: 8px 14px;
+  min-height: 38px;
 }
 
 .location-pill {
-  flex: 1;
+  width: 100%;
   min-width: 0;
 }
 
@@ -282,6 +300,68 @@ body {
   display: none;
 }
 
+/* ===== Yol Bilgisayarı (Trip) Şeridi ===== */
+.trip-section {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  width: 100%;
+  max-width: 460px;
+  margin: 0 auto;
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  padding: 10px 8px;
+}
+
+.trip-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 0;
+  text-align: center;
+  position: relative;
+}
+
+.trip-item + .trip-item::before {
+  content: "";
+  position: absolute;
+  left: -3px;
+  top: 15%;
+  height: 70%;
+  width: 1px;
+  background-color: var(--border);
+}
+
+.trip-label {
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.trip-value {
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 2px;
+  font-size: clamp(0.95rem, 3.8vw, 1.25rem);
+  font-weight: 700;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+  white-space: nowrap;
+}
+
+.trip-unit {
+  font-size: 0.68em;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
 /* ===== GPS Hata / Uyarı Şeridi ===== */
 .status-banner {
   display: flex;
@@ -323,7 +403,7 @@ body {
   display: flex;
   align-items: stretch;
   justify-content: center;
-  gap: 10px;
+  gap: 8px;
   width: 100%;
   flex-shrink: 0;
 }
@@ -331,18 +411,19 @@ body {
 .control-btn {
   flex: 1;
   min-width: 0;
-  min-height: 52px;
+  min-height: 54px;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  padding: 10px 12px;
+  gap: 4px;
+  padding: 8px 6px;
   background-color: var(--surface);
   color: var(--text-secondary);
   border: 1px solid var(--border);
   border-radius: var(--radius-btn);
   font-family: inherit;
-  font-size: clamp(0.78rem, 3vw, 0.92rem);
+  font-size: clamp(0.7rem, 2.7vw, 0.84rem);
   font-weight: 600;
   cursor: pointer;
   transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, opacity 0.2s ease;
@@ -353,10 +434,11 @@ body {
 }
 
 .control-btn:active {
-  transform: scale(0.98);
+  transform: scale(0.97);
 }
 
-.control-btn[aria-pressed="true"] {
+.control-btn[aria-pressed="true"],
+.control-btn.flash-active {
   background-color: var(--surface-active);
   border-color: var(--accent-border);
   color: var(--accent);
@@ -380,9 +462,14 @@ body {
 
 .app.hud-mode .location-pill,
 .app.hud-mode .gps-pill,
-.app.hud-mode .metric-card {
+.app.hud-mode .metric-card,
+.app.hud-mode .trip-section {
   background-color: transparent;
   border-color: transparent;
+}
+
+.app.hud-mode .trip-item + .trip-item::before {
+  background-color: rgba(255, 255, 255, 0.16);
 }
 
 .app.hud-mode .speed-value {
@@ -404,20 +491,22 @@ body {
 @media (orientation: landscape) and (max-height: 560px) {
   .app {
     gap: 8px;
-    padding-top: max(10px, env(safe-area-inset-top));
-    padding-bottom: max(10px, env(safe-area-inset-bottom));
+    padding-top: max(8px, env(safe-area-inset-top));
+    padding-bottom: max(8px, env(safe-area-inset-bottom));
   }
 
   .dashboard {
     display: grid;
-    grid-template-columns: 1.35fr 1fr;
-    grid-template-rows: auto 1fr;
+    grid-template-columns: 1.2fr 1fr;
+    grid-template-rows: auto auto auto;
     grid-template-areas:
       "speed top"
-      "speed metrics";
+      "speed metrics"
+      "speed trip";
+    align-content: center;
     align-items: center;
-    column-gap: 20px;
-    row-gap: 10px;
+    column-gap: 18px;
+    row-gap: 8px;
   }
 
   .speed-section {
@@ -426,45 +515,65 @@ body {
   }
 
   .speed-value {
-    font-size: clamp(6rem, 48vh, 14rem);
+    font-size: clamp(5.5rem, 45vh, 13.5rem);
   }
 
   .speed-unit {
     margin-top: 4px;
-    font-size: clamp(1rem, 4.5vh, 1.5rem);
+    font-size: clamp(0.95rem, 4.2vh, 1.4rem);
   }
 
   .top-bar {
     grid-area: top;
-    flex-direction: column;
-    align-items: stretch;
-    align-self: end;
-    gap: 8px;
+    gap: 6px;
   }
 
+  .clock-display {
+    font-size: clamp(1.45rem, 6.5vh, 2.2rem);
+  }
+
+  .location-pill,
   .gps-pill {
-    align-self: flex-start;
+    padding: 5px 11px;
+    min-height: 30px;
+  }
+
+  .location-text {
+    font-size: clamp(0.82rem, 3.2vh, 1rem);
   }
 
   .metrics-section {
     grid-area: metrics;
-    align-self: start;
     max-width: none;
     margin: 0;
+    gap: 8px;
   }
 
   .metric-card {
-    padding: 10px 14px;
-    gap: 4px;
+    padding: 8px 12px;
+    gap: 3px;
   }
 
   .metric-value {
-    font-size: clamp(1.3rem, 5.8vh, 2rem);
+    font-size: clamp(1.15rem, 5vh, 1.75rem);
+  }
+
+  .trip-section {
+    grid-area: trip;
+    max-width: none;
+    margin: 0;
+    padding: 7px 6px;
+  }
+
+  .trip-value {
+    font-size: clamp(0.85rem, 3.8vh, 1.1rem);
   }
 
   .control-btn {
-    min-height: 44px;
-    padding: 8px 12px;
+    flex-direction: row;
+    min-height: 40px;
+    padding: 6px 10px;
+    gap: 6px;
   }
 }
 

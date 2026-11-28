@@ -1,4 +1,4 @@
-const CACHE_NAME = 'hiz-rakim-v2';
+const CACHE_NAME = 'hiz-rakim-v3';
 
 const APP_SHELL_ASSETS = [
   './',
