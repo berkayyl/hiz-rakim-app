@@ -51,7 +51,7 @@ body {
   height: 100vh;
   height: 100dvh;
   background-color: var(--bg);
-  padding-top: max(14px, env(safe-area-inset-top));
+  padding-top: max(14px, calc(env(safe-area-inset-top) + 8px));
   padding-right: max(16px, env(safe-area-inset-right));
   padding-bottom: max(14px, env(safe-area-inset-bottom));
   padding-left: max(16px, env(safe-area-inset-left));
@@ -127,12 +127,11 @@ body {
   height: 16px;
   color: var(--cyan);
   transform-origin: center;
-  transition: transform 0.3s ease, opacity 0.2s ease;
+  transition: transform 0.3s ease;
 }
 
 .compass-pill[data-active="false"] .compass-arrow {
-  color: var(--text-muted);
-  opacity: 0.65;
+  color: #cbd5e1;
 }
 
 .compass-text {
@@ -146,7 +145,7 @@ body {
 }
 
 .compass-pill[data-active="false"] .compass-text {
-  color: var(--text-secondary);
+  color: var(--text-primary);
 }
 
 .location-pill {
@@ -232,7 +231,7 @@ body {
 .gps-text {
   font-size: clamp(0.8rem, 3vw, 0.95rem);
   font-weight: 600;
-  color: var(--text-secondary);
+  color: var(--text-primary);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -756,7 +755,7 @@ body {
 @media (orientation: landscape) and (max-height: 560px) {
   .app {
     gap: 8px;
-    padding-top: max(8px, env(safe-area-inset-top));
+    padding-top: max(10px, calc(env(safe-area-inset-top) + 6px));
     padding-bottom: max(8px, env(safe-area-inset-bottom));
   }
 
@@ -882,7 +881,7 @@ body {
   .app {
     max-width: 900px;
     margin: 0 auto;
-    padding-top: max(24px, env(safe-area-inset-top));
+    padding-top: max(24px, calc(env(safe-area-inset-top) + 8px));
     padding-bottom: max(24px, env(safe-area-inset-bottom));
   }
 
