@@ -1,4 +1,4 @@
-const CACHE_NAME = 'telemetrix-v8';
+const CACHE_NAME = 'telemetrix-v9';
 
 const APP_SHELL_ASSETS = [
   './',
@@ -6,10 +6,10 @@ const APP_SHELL_ASSETS = [
   './style.css',
   './app.js',
   './manifest.json',
-  './icons/icon.svg',
-  './icons/icon-192.png',
-  './icons/icon-512.png',
-  './icons/apple-touch-icon.png'
+  './icon.svg',
+  './icon-192.png',
+  './icon-512.png',
+  './apple-touch-icon.png'
 ];
 
 self.addEventListener('install', (event) => {

@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <radialGradient id="bgGlow" cx="50%" cy="46%" r="58%">
+      <stop offset="0%" stop-color="#131926"/>
+      <stop offset="55%" stop-color="#0b0d12"/>
+      <stop offset="100%" stop-color="#09090b"/>
+    </radialGradient>
+    <linearGradient id="arcGrad" x1="15%" y1="85%" x2="88%" y2="18%">
+      <stop offset="0%" stop-color="#0284c7"/>
+      <stop offset="55%" stop-color="#38bdf8"/>
+      <stop offset="100%" stop-color="#e0f2fe"/>
+    </linearGradient>
+    <filter id="arcGlow" x="-25%" y="-25%" width="150%" height="150%">
+      <feGaussianBlur stdDeviation="8" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+
+  <!-- Koyu antrasit tam kare zemin (iOS / Android maskeleme uyumlu) -->
+  <rect width="512" height="512" fill="#09090b"/>
+  <rect width="512" height="512" fill="url(#bgGlow)"/>
+
+  <!-- 240 derece dijital kadran yayı arka plan yolu -->
+  <path
+    d="M 131.29 328 A 144 144 0 1 1 380.71 328"
+    fill="none"
+    stroke="rgba(255, 255, 255, 0.09)"
+    stroke-width="20"
+    stroke-linecap="round"
+  />
+
+  <!-- Aktif buz mavisi -> beyaz parlak hız yayı (185 derece) -->
+  <path
+    d="M 131.29 328 A 144 144 0 1 1 386.51 195.14"
+    fill="none"
+    stroke="url(#arcGrad)"
+    stroke-width="20"
+    stroke-linecap="round"
+    filter="url(#arcGlow)"
+  />
+
+  <!-- Keskin, minimal geometrik "T" monogramı -->
+  <rect x="184" y="198" width="144" height="27" rx="5" fill="#ffffff"/>
+  <rect x="242" y="218" width="28" height="114" rx="5" fill="#ffffff"/>
+
+  <!-- Alt telemetri vurgu çizgisi -->
+  <rect x="228" y="356" width="56" height="8" rx="4" fill="#38bdf8" opacity="0.9"/>
+</svg>
