@@ -1,4 +1,4 @@
-const CACHE_NAME = 'telemetrix-v6';
+const CACHE_NAME = 'telemetrix-v7';
 
 const APP_SHELL_ASSETS = [
   './',

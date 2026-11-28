@@ -404,6 +404,146 @@ body {
   color: var(--text-secondary);
 }
 
+/* ===== 0–100 km/s Performans Ölçer Kartı ===== */
+.app.perf-open .metrics-section,
+.app.perf-open .trip-section {
+  display: none;
+}
+
+.perf-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  max-width: 460px;
+  margin: 0 auto;
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  padding: 14px 16px;
+  transition: border-color 0.2s ease, background-color 0.2s ease;
+}
+
+.perf-card[hidden] {
+  display: none;
+}
+
+.perf-card[data-state="armed"] {
+  border-color: var(--accent-border);
+}
+
+.perf-card[data-state="running"] {
+  border-color: rgba(0, 229, 255, 0.55);
+}
+
+.perf-card[data-state="finished"] {
+  border-color: var(--accent);
+}
+
+.perf-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.perf-title-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.perf-badge {
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  padding: 3px 8px;
+  border-radius: var(--radius-pill);
+  background-color: rgba(255, 255, 255, 0.08);
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+
+.perf-status {
+  font-size: clamp(0.88rem, 3.4vw, 1.05rem);
+  font-weight: 700;
+  color: var(--amber);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.perf-card[data-state="armed"] .perf-status,
+.perf-card[data-state="finished"] .perf-status {
+  color: var(--accent);
+}
+
+.perf-card[data-state="running"] .perf-status {
+  color: var(--cyan);
+}
+
+.perf-reset-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 7px 12px;
+  background-color: rgba(255, 255, 255, 0.06);
+  color: var(--text-primary);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  font-family: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 0.15s ease, transform 0.12s ease;
+}
+
+.perf-reset-btn:active {
+  transform: scale(0.96);
+  background-color: rgba(255, 255, 255, 0.14);
+}
+
+.icon-perf-reset {
+  width: 15px;
+  height: 15px;
+}
+
+.perf-body {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.perf-timer {
+  font-size: clamp(2.1rem, 9vw, 3.1rem);
+  font-weight: 700;
+  line-height: 1.05;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+  white-space: nowrap;
+}
+
+.perf-card[data-state="running"] .perf-timer {
+  color: var(--cyan);
+}
+
+.perf-card[data-state="finished"] .perf-timer {
+  color: var(--accent);
+}
+
+.perf-best {
+  font-size: clamp(0.82rem, 3.2vw, 0.98rem);
+  font-weight: 600;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+  white-space: nowrap;
+}
+
 /* ===== GPS Hata / Uyarı Şeridi ===== */
 .status-banner {
   display: flex;
@@ -445,7 +585,7 @@ body {
   display: flex;
   align-items: stretch;
   justify-content: center;
-  gap: 6px;
+  gap: 5px;
   width: 100%;
   flex-shrink: 0;
 }
@@ -459,13 +599,13 @@ body {
   align-items: center;
   justify-content: center;
   gap: 4px;
-  padding: 8px 4px;
+  padding: 8px 2px;
   background-color: var(--surface);
   color: var(--text-secondary);
   border: 1px solid var(--border);
   border-radius: var(--radius-btn);
   font-family: inherit;
-  font-size: clamp(0.68rem, 2.7vw, 0.82rem);
+  font-size: clamp(0.62rem, 2.35vw, 0.78rem);
   font-weight: 600;
   line-height: 1.15;
   cursor: pointer;
@@ -506,9 +646,16 @@ body {
 .app.hud-mode .compass-pill,
 .app.hud-mode .gps-pill,
 .app.hud-mode .metric-card,
-.app.hud-mode .trip-section {
+.app.hud-mode .trip-section,
+.app.hud-mode .perf-card {
   background-color: transparent;
   border-color: transparent;
+}
+
+.app.hud-mode .perf-badge,
+.app.hud-mode .perf-reset-btn {
+  background-color: transparent;
+  border-color: rgba(255, 255, 255, 0.2);
 }
 
 .app.hud-mode .trip-item + .trip-item::before {
@@ -620,6 +767,23 @@ body {
 
   .trip-value {
     font-size: clamp(0.85rem, 3.8vh, 1.1rem);
+  }
+
+  .perf-card {
+    grid-column: 2;
+    grid-row: 2 / 4;
+    max-width: none;
+    margin: 0;
+    padding: 10px 14px;
+    gap: 8px;
+  }
+
+  .perf-timer {
+    font-size: clamp(1.6rem, 7.5vh, 2.5rem);
+  }
+
+  .perf-best {
+    font-size: clamp(0.76rem, 3.2vh, 0.92rem);
   }
 
   .control-btn {

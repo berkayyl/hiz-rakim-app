@@ -3,6 +3,10 @@
 
   // ===== Sabitler =====
   const SPEED_MIN_KMH = 2; // 2 km/s altı GPS sapmasını 0 olarak göster
+  const PERF_STOP_KMH = 1; // 0–100 ölçer için durma eşiği (<= 1 km/s)
+  const PERF_START_KMH = 2; // 0–100 ölçer başlama eşiği (> 2 km/s)
+  const PERF_TARGET_KMH = 100; // Hedef hız (100 km/s)
+  const PERF_BEST_STORAGE_KEY = 'telemetrix_best_0_100_sec';
   const COMPASS_DIRECTIONS = ['K', 'KD', 'D', 'GD', 'G', 'GB', 'B', 'KB'];
   const TRIP_MAX_ACCURACY_M = 50; // Yol bilgisayarı mesafe kaydı için en fazla 50 m GPS doğruluğu
   const TRIP_MAX_SEGMENT_SPEED_MS = 120; // Aşırı GPS sıçramalarını filtrele (~432 km/s)
@@ -37,7 +41,13 @@
   const btnWakeLock = document.getElementById('btn-wakelock');
   const btnFullscreen = document.getElementById('btn-fullscreen');
   const btnHud = document.getElementById('btn-hud');
+  const btnPerf = document.getElementById('btn-perf');
   const btnResetTrip = document.getElementById('btn-reset-trip');
+  const perfCardEl = document.getElementById('perf-card');
+  const perfStatusEl = document.getElementById('perf-status');
+  const perfTimerEl = document.getElementById('perf-timer');
+  const perfBestEl = document.getElementById('perf-best');
+  const btnPerfReset = document.getElementById('btn-perf-reset');
 
   // ===== Uygulama Durumu =====
   let watchId = null;
@@ -59,6 +69,15 @@
   let lastTripPoint = null;
   let lastValidHeading = null;
   let compassRotationDeg = null;
+  let lastRawSpeedKmh = 0;
+
+  // 0–100 km/s Performans Ölçer durumu
+  let perfOpen = false;
+  let perfState = 'armed'; // 'waiting_stop' | 'armed' | 'running' | 'finished'
+  let perfStartMs = 0;
+  let perfFinalSec = null;
+  let perfBestSec = null;
+  let perfRafId = null;
 
   let wakeLockSentinel = null;
   let wakeLockWanted = true;
@@ -365,6 +384,143 @@
     }
   }
 
+  // ===== 0–100 km/s Performans Ölçer =====
+  function loadBestPerfTime() {
+    try {
+      const saved = window.localStorage.getItem(PERF_BEST_STORAGE_KEY);
+      if (!saved) return null;
+      const parsed = Number.parseFloat(saved);
+      return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function saveBestPerfTime(seconds) {
+    try {
+      window.localStorage.setItem(PERF_BEST_STORAGE_KEY, seconds.toFixed(2));
+    } catch (_) {
+      // Depolama kısıtlıysa sessizce geç
+    }
+  }
+
+  function renderPerfBest() {
+    if (perfBestSec !== null) {
+      perfBestEl.textContent = `En İyi: ${perfBestSec.toFixed(2)} sn`;
+    } else {
+      perfBestEl.textContent = 'En İyi: --';
+    }
+  }
+
+  function stopPerfAnimation() {
+    if (perfRafId !== null) {
+      cancelAnimationFrame(perfRafId);
+      perfRafId = null;
+    }
+  }
+
+  function tickPerfTimer() {
+    if (!perfOpen || perfState !== 'running') {
+      perfRafId = null;
+      return;
+    }
+    const elapsedSec = Math.max(0, (performance.now() - perfStartMs) / 1000);
+    perfTimerEl.textContent = `${elapsedSec.toFixed(2)} sn`;
+    perfRafId = requestAnimationFrame(tickPerfTimer);
+  }
+
+  function setPerfState(nextState, customStatusText = null) {
+    perfState = nextState;
+    perfCardEl.dataset.state = nextState;
+
+    if (nextState === 'waiting_stop') {
+      stopPerfAnimation();
+      perfFinalSec = null;
+      perfStatusEl.textContent = customStatusText || 'Başlamak için durun';
+      perfTimerEl.textContent = '0.00 sn';
+    } else if (nextState === 'armed') {
+      stopPerfAnimation();
+      perfFinalSec = null;
+      perfStatusEl.textContent = customStatusText || 'Kalkışa Hazır';
+      perfTimerEl.textContent = '0.00 sn';
+    } else if (nextState === 'running') {
+      perfStartMs = performance.now();
+      perfFinalSec = null;
+      perfStatusEl.textContent = customStatusText || 'Ölçülüyor...';
+      stopPerfAnimation();
+      perfRafId = requestAnimationFrame(tickPerfTimer);
+    } else if (nextState === 'finished') {
+      stopPerfAnimation();
+      const finalSec = perfFinalSec !== null ? perfFinalSec : 0;
+      perfStatusEl.textContent = customStatusText || 'Tamamlandı';
+      perfTimerEl.textContent = `${finalSec.toFixed(2)} sn`;
+    }
+  }
+
+  function resetPerfMeter() {
+    if (lastRawSpeedKmh <= PERF_STOP_KMH) {
+      setPerfState('armed');
+    } else {
+      setPerfState('waiting_stop');
+    }
+  }
+
+  function updatePerfFromSpeed(rawSpeedKmh, displaySpeedKmh) {
+    if (!perfOpen) return;
+
+    if (perfState === 'waiting_stop') {
+      if (rawSpeedKmh <= PERF_STOP_KMH) {
+        setPerfState('armed');
+      }
+      return;
+    }
+
+    if (perfState === 'armed') {
+      if (rawSpeedKmh > PERF_START_KMH) {
+        setPerfState('running');
+      }
+      return;
+    }
+
+    if (perfState === 'running') {
+      if (displaySpeedKmh >= PERF_TARGET_KMH || rawSpeedKmh >= PERF_TARGET_KMH) {
+        perfFinalSec = Math.max(0.01, (performance.now() - perfStartMs) / 1000);
+        const isNewBest = perfBestSec === null || perfFinalSec < perfBestSec;
+        if (isNewBest) {
+          perfBestSec = perfFinalSec;
+          saveBestPerfTime(perfBestSec);
+          renderPerfBest();
+        }
+        setPerfState('finished', isNewBest ? 'Yeni Rekor!' : 'Tamamlandı');
+      } else if (rawSpeedKmh <= PERF_STOP_KMH) {
+        // 100 km/s'e ulaşmadan araç tekrar durursa sıfırlayıp yeniden hazırlan
+        setPerfState('armed');
+      }
+    }
+  }
+
+  function setupPerfMode() {
+    perfBestSec = loadBestPerfTime();
+    renderPerfBest();
+
+    btnPerf.addEventListener('click', () => {
+      perfOpen = !perfOpen;
+      appEl.classList.toggle('perf-open', perfOpen);
+      perfCardEl.hidden = !perfOpen;
+      btnPerf.setAttribute('aria-pressed', String(perfOpen));
+
+      if (perfOpen) {
+        resetPerfMeter();
+      } else {
+        stopPerfAnimation();
+      }
+    });
+
+    btnPerfReset.addEventListener('click', () => {
+      resetPerfMeter();
+    });
+  }
+
   // ===== Pusula / Yön Göstergesi =====
   function headingToDirection(degrees) {
     const normalized = ((degrees % 360) + 360) % 360;
@@ -556,8 +712,15 @@
     lastCoords = { lat: latitude, lon: longitude };
 
     // Hız
+    lastRawSpeedKmh =
+      typeof speed === 'number' && Number.isFinite(speed) && speed >= 0
+        ? speed * 3.6
+        : 0;
     const speedKmh = computeSpeedKmh(speed);
     speedValueEl.textContent = String(speedKmh);
+
+    // 0–100 Performans Ölçer güncelleme
+    updatePerfFromSpeed(lastRawSpeedKmh, speedKmh);
 
     // Pusula / Yön güncelleme
     updateCompass(heading, speed);
@@ -824,6 +987,7 @@
     setupWakeLock();
     setupFullscreen();
     setupHudMode();
+    setupPerfMode();
     registerServiceWorker();
     startGpsWatch();
   }

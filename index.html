@@ -117,6 +117,27 @@
           </div>
         </div>
       </section>
+
+      <!-- 0–100 km/s Performans Ölçer Kartı -->
+      <section class="perf-card" id="perf-card" data-state="armed" aria-label="0–100 km/s performans ölçer" hidden>
+        <div class="perf-header">
+          <div class="perf-title-group">
+            <span class="perf-badge">0–100</span>
+            <span class="perf-status" id="perf-status" aria-live="polite">Kalkışa Hazır</span>
+          </div>
+          <button type="button" class="perf-reset-btn" id="btn-perf-reset">
+            <svg class="icon icon-perf-reset" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M17.65 6.35A7.958 7.958 0 0 0 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0 1 12 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/>
+            </svg>
+            <span>Tekrarla</span>
+          </button>
+        </div>
+
+        <div class="perf-body">
+          <div class="perf-timer" id="perf-timer" aria-live="off">0.00 sn</div>
+          <div class="perf-best" id="perf-best">En İyi: --</div>
+        </div>
+      </section>
     </main>
 
     <!-- GPS Hata / İzin Bildirimi -->
@@ -146,6 +167,13 @@
           <path d="M3 5v14a2 2 0 0 0 2 2h4v-2H5V5h4V3H5a2 2 0 0 0-2 2zm16-2h-4v2h4v14h-4v2h4a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zm-8-2h2v22h-2V1z"/>
         </svg>
         <span class="control-label">HUD</span>
+      </button>
+
+      <button type="button" class="control-btn" id="btn-perf" aria-pressed="false" title="0–100 km/s performans ölçer">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M15 1H9v2h6V1zm-4 13h2V8h-2v6zm8.03-6.61l1.42-1.42c-.43-.51-.9-.99-1.41-1.41l-1.42 1.42A8.962 8.962 0 0 0 12 4c-4.97 0-9 4.03-9 9s4.02 9 9 9a8.994 8.994 0 0 0 7.03-14.61zM12 20c-3.87 0-7-3.13-7-7s3.13-7 7-7 7 3.13 7 7-3.13 7-7 7z"/>
+        </svg>
+        <span class="control-label">0–100</span>
       </button>
 
       <button type="button" class="control-btn" id="btn-reset-trip" title="Yol bilgisayarını sıfırla">
