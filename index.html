@@ -29,9 +29,18 @@
         <div class="top-bar-primary">
           <time class="clock-display" id="clock-display" aria-label="Saat">--:--</time>
 
-          <div class="gps-pill" id="gps-pill" aria-live="polite" title="GPS sinyal doğruluğu">
-            <span class="gps-dot" id="gps-dot" data-state="searching" aria-hidden="true"></span>
-            <span class="gps-text" id="gps-accuracy">GPS aranıyor</span>
+          <div class="top-bar-pills">
+            <div class="compass-pill" id="compass-pill" data-active="false" aria-live="polite" title="Gidiş yönü">
+              <svg class="icon compass-arrow" id="compass-arrow" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M12 2L4.5 20.29l.71.71L12 18l6.79 3 .71-.71z"/>
+              </svg>
+              <span class="compass-text" id="compass-dir">--</span>
+            </div>
+
+            <div class="gps-pill" id="gps-pill" aria-live="polite" title="GPS sinyal doğruluğu">
+              <span class="gps-dot" id="gps-dot" data-state="searching" aria-hidden="true"></span>
+              <span class="gps-text" id="gps-accuracy">GPS aranıyor</span>
+            </div>
           </div>
         </div>
 

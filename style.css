@@ -82,8 +82,15 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
   width: 100%;
+}
+
+.top-bar-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
 }
 
 .clock-display {
@@ -98,20 +105,55 @@ body {
 }
 
 .location-pill,
+.compass-pill,
 .gps-pill {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   background-color: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-pill);
-  padding: 8px 14px;
+  padding: 8px 12px;
   min-height: 38px;
+}
+
+.compass-pill {
+  flex-shrink: 0;
+  padding: 8px 11px;
+}
+
+.compass-arrow {
+  width: 16px;
+  height: 16px;
+  color: var(--cyan);
+  transform-origin: center;
+  transition: transform 0.3s ease, opacity 0.2s ease;
+}
+
+.compass-pill[data-active="false"] .compass-arrow {
+  color: var(--text-muted);
+  opacity: 0.65;
+}
+
+.compass-text {
+  min-width: 2ch;
+  text-align: center;
+  font-size: clamp(0.82rem, 3.2vw, 0.96rem);
+  font-weight: 700;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.compass-pill[data-active="false"] .compass-text {
+  color: var(--text-secondary);
 }
 
 .location-pill {
   width: 100%;
   min-width: 0;
+  gap: 8px;
+  padding: 8px 14px;
 }
 
 .location-text {
@@ -461,6 +503,7 @@ body {
 }
 
 .app.hud-mode .location-pill,
+.app.hud-mode .compass-pill,
 .app.hud-mode .gps-pill,
 .app.hud-mode .metric-card,
 .app.hud-mode .trip-section {
@@ -533,9 +576,19 @@ body {
   }
 
   .location-pill,
+  .compass-pill,
   .gps-pill {
-    padding: 5px 11px;
+    padding: 5px 10px;
     min-height: 30px;
+  }
+
+  .compass-arrow {
+    width: 14px;
+    height: 14px;
+  }
+
+  .compass-text {
+    font-size: clamp(0.76rem, 3vh, 0.9rem);
   }
 
   .location-text {

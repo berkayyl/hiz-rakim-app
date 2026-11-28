@@ -3,6 +3,7 @@
 
   // ===== Sabitler =====
   const SPEED_MIN_KMH = 2; // 2 km/s altı GPS sapmasını 0 olarak göster
+  const COMPASS_DIRECTIONS = ['K', 'KD', 'D', 'GD', 'G', 'GB', 'B', 'KB'];
   const TRIP_MAX_ACCURACY_M = 50; // Yol bilgisayarı mesafe kaydı için en fazla 50 m GPS doğruluğu
   const TRIP_MAX_SEGMENT_SPEED_MS = 120; // Aşırı GPS sıçramalarını filtrele (~432 km/s)
   const GEOCODE_INTERVAL_MS = 30000; // 30 saniyede bir güncelleme
@@ -14,6 +15,9 @@
   // ===== DOM Referansları =====
   const appEl = document.getElementById('app');
   const clockDisplayEl = document.getElementById('clock-display');
+  const compassPillEl = document.getElementById('compass-pill');
+  const compassArrowEl = document.getElementById('compass-arrow');
+  const compassDirEl = document.getElementById('compass-dir');
   const speedValueEl = document.getElementById('speed-value');
   const altitudeValueEl = document.getElementById('altitude-value');
   const weatherCardEl = document.getElementById('weather-card');
@@ -48,11 +52,13 @@
   let lastKnownWeather = null;
   let isFetchingWeather = false;
 
-  // Yol bilgisayarı (Trip) durumu
+  // Yol bilgisayarı (Trip) ve pusula durumu
   let tripDistanceMeters = 0;
   let tripMaxSpeedKmh = 0;
   let tripStartTime = null;
   let lastTripPoint = null;
+  let lastValidHeading = null;
+  let compassRotationDeg = null;
 
   let wakeLockSentinel = null;
   let wakeLockWanted = true;
@@ -359,6 +365,49 @@
     }
   }
 
+  // ===== Pusula / Yön Göstergesi =====
+  function headingToDirection(degrees) {
+    const normalized = ((degrees % 360) + 360) % 360;
+    const index = Math.round(normalized / 45) % 8;
+    return COMPASS_DIRECTIONS[index];
+  }
+
+  function updateCompass(rawHeading, rawSpeedMs) {
+    const rawSpeedKmh =
+      typeof rawSpeedMs === 'number' && Number.isFinite(rawSpeedMs) && rawSpeedMs >= 0
+        ? rawSpeedMs * 3.6
+        : 0;
+    const hasValidHeading =
+      typeof rawHeading === 'number' &&
+      Number.isFinite(rawHeading) &&
+      rawHeading >= 0;
+
+    // Araç dururken (< 2 km/s) veya heading geçersizken son bilinen yönü koru
+    if (rawSpeedKmh >= SPEED_MIN_KMH && hasValidHeading) {
+      const normalized = ((rawHeading % 360) + 360) % 360;
+      lastValidHeading = normalized;
+
+      if (compassRotationDeg === null) {
+        compassRotationDeg = normalized;
+      } else {
+        const currentMod = ((compassRotationDeg % 360) + 360) % 360;
+        let delta = normalized - currentMod;
+        if (delta > 180) delta -= 360;
+        if (delta < -180) delta += 360;
+        compassRotationDeg += delta;
+      }
+
+      const dir = headingToDirection(normalized);
+      compassPillEl.dataset.active = 'true';
+      compassDirEl.textContent = dir;
+      compassArrowEl.style.transform = `rotate(${compassRotationDeg.toFixed(1)}deg)`;
+      compassPillEl.title = `Gidiş yönü: ${dir} (${Math.round(normalized)}°)`;
+    } else if (lastValidHeading === null) {
+      compassPillEl.dataset.active = 'false';
+      compassDirEl.textContent = '--';
+    }
+  }
+
   // ===== Dijital Saat & Yol Bilgisayarı (Trip) =====
   function pad2(n) {
     return String(n).padStart(2, '0');
@@ -503,12 +552,15 @@
   function handlePositionSuccess(position) {
     hideStatusBanner();
 
-    const { latitude, longitude, speed, altitude, accuracy } = position.coords;
+    const { latitude, longitude, speed, heading, altitude, accuracy } = position.coords;
     lastCoords = { lat: latitude, lon: longitude };
 
     // Hız
     const speedKmh = computeSpeedKmh(speed);
     speedValueEl.textContent = String(speedKmh);
+
+    // Pusula / Yön güncelleme
+    updateCompass(heading, speed);
 
     // Yol bilgisayarı (Trip) güncelleme
     updateTripFromPosition(latitude, longitude, speed, speedKmh, accuracy);
