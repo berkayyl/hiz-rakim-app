@@ -5,12 +5,17 @@
   const SPEED_MIN_KMH = 2; // 2 km/s altı GPS sapmasını 0 olarak göster
   const GEOCODE_INTERVAL_MS = 30000; // 30 saniyede bir güncelleme
   const GEOCODE_DISTANCE_M = 500; // 500 metre hareket edildiğinde güncelleme
-  const GEOCODE_TIMEOUT_MS = 8000;
+  const WEATHER_INTERVAL_MS = 10 * 60 * 1000; // 10 dakikada bir güncelleme
+  const WEATHER_DISTANCE_M = 5000; // 5 km hareket edildiğinde güncelleme
+  const API_TIMEOUT_MS = 8000;
 
   // ===== DOM Referansları =====
   const appEl = document.getElementById('app');
   const speedValueEl = document.getElementById('speed-value');
   const altitudeValueEl = document.getElementById('altitude-value');
+  const weatherCardEl = document.getElementById('weather-card');
+  const weatherIconEl = document.getElementById('weather-icon');
+  const weatherTempEl = document.getElementById('weather-temp');
   const gpsDotEl = document.getElementById('gps-dot');
   const gpsAccuracyEl = document.getElementById('gps-accuracy');
   const locationTextEl = document.getElementById('location-text');
@@ -31,6 +36,11 @@
   let lastGeocodeTime = 0;
   let lastKnownLocation = '';
   let isGeocoding = false;
+
+  let lastWeatherCoords = null;
+  let lastWeatherTime = 0;
+  let lastKnownWeather = null;
+  let isFetchingWeather = false;
 
   let wakeLockSentinel = null;
   let wakeLockWanted = true;
@@ -114,7 +124,7 @@
     return cleanProvince || cleanDistrict || '';
   }
 
-  async function fetchJsonWithTimeout(url, timeoutMs = GEOCODE_TIMEOUT_MS) {
+  async function fetchJsonWithTimeout(url, timeoutMs = API_TIMEOUT_MS) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
@@ -205,7 +215,7 @@
 
     const shouldUpdate =
       force ||
-      !lastGeocodeCoords ||
+      !lastGeocodeTime ||
       timeElapsed >= GEOCODE_INTERVAL_MS ||
       movedMeters >= GEOCODE_DISTANCE_M;
 
@@ -241,6 +251,99 @@
       }
     } finally {
       isGeocoding = false;
+    }
+  }
+
+  // ===== Hava Durumu (Open-Meteo API) =====
+  function mapWeatherCode(code) {
+    if (code === 0) return { icon: '☀️', label: 'Açık' };
+    if (code === 1 || code === 2) return { icon: '⛅', label: 'Parçalı bulutlu' };
+    if (code === 3) return { icon: '☁️', label: 'Bulutlu' };
+    if (code === 45 || code === 48) return { icon: '🌫️', label: 'Sisli' };
+    if ((code >= 51 && code <= 57)) return { icon: '🌦️', label: 'Çiseleme' };
+    if ((code >= 61 && code <= 67) || (code >= 80 && code <= 82)) {
+      return { icon: '🌧️', label: 'Yağmurlu' };
+    }
+    if ((code >= 71 && code <= 77) || code === 85 || code === 86) {
+      return { icon: '❄️', label: 'Karlı' };
+    }
+    if (code === 95 || code === 96 || code === 99) {
+      return { icon: '⛈️', label: 'Fırtınalı' };
+    }
+    return { icon: '🌡️', label: 'Hava durumu' };
+  }
+
+  function renderWeather(weather) {
+    if (!weather) {
+      weatherIconEl.textContent = '';
+      weatherTempEl.textContent = '--°C';
+      weatherCardEl.removeAttribute('title');
+      return;
+    }
+
+    const { icon, label } = mapWeatherCode(weather.code);
+    weatherIconEl.textContent = icon;
+    weatherTempEl.textContent = `${Math.round(weather.temp)}°C`;
+    weatherCardEl.title = `${label}, ${Math.round(weather.temp)}°C`;
+  }
+
+  async function maybeUpdateWeather(lat, lon, force = false) {
+    if (isFetchingWeather) return;
+
+    if (!navigator.onLine) {
+      if (!lastKnownWeather) {
+        renderWeather(null);
+      }
+      return;
+    }
+
+    const now = Date.now();
+    const timeElapsed = now - lastWeatherTime;
+    const movedMeters = lastWeatherCoords
+      ? haversineMeters(lastWeatherCoords.lat, lastWeatherCoords.lon, lat, lon)
+      : Infinity;
+
+    const shouldUpdate =
+      force ||
+      !lastWeatherTime ||
+      (!lastWeatherCoords && timeElapsed >= 30000) ||
+      timeElapsed >= WEATHER_INTERVAL_MS ||
+      movedMeters >= WEATHER_DISTANCE_M;
+
+    if (!shouldUpdate) return;
+
+    isFetchingWeather = true;
+    lastWeatherTime = now;
+
+    try {
+      const url =
+        `https://api.open-meteo.com/v1/forecast` +
+        `?latitude=${encodeURIComponent(lat)}` +
+        `&longitude=${encodeURIComponent(lon)}` +
+        `&current=temperature_2m,weather_code`;
+
+      const data = await fetchJsonWithTimeout(url);
+      const current = data?.current;
+
+      if (
+        current &&
+        typeof current.temperature_2m === 'number' &&
+        Number.isFinite(current.temperature_2m)
+      ) {
+        lastKnownWeather = {
+          temp: current.temperature_2m,
+          code: current.weather_code
+        };
+        lastWeatherCoords = { lat, lon };
+        renderWeather(lastKnownWeather);
+      }
+    } catch (_) {
+      // Hata veya internet kesintisinde son bilinen hava durumunu koru
+      if (!lastKnownWeather) {
+        renderWeather(null);
+      }
+    } finally {
+      isFetchingWeather = false;
     }
   }
 
@@ -288,6 +391,9 @@
 
     // İl / İlçe güncelleme (30 sn veya 500 m kuralı)
     maybeUpdateLocationName(latitude, longitude);
+
+    // Hava durumu güncelleme (10 dk veya 5 km kuralı)
+    maybeUpdateWeather(latitude, longitude);
   }
 
   function handlePositionError(error) {
@@ -516,6 +622,7 @@
       updateOnlineIndicator(false);
       if (lastCoords) {
         maybeUpdateLocationName(lastCoords.lat, lastCoords.lon, true);
+        maybeUpdateWeather(lastCoords.lat, lastCoords.lon, !lastKnownWeather);
       }
     });
 

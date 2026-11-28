@@ -1,4 +1,4 @@
-const CACHE_NAME = 'hiz-rakim-v1';
+const CACHE_NAME = 'hiz-rakim-v2';
 
 const APP_SHELL_ASSETS = [
   './',
@@ -43,8 +43,11 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url);
 
-  // Dış ters coğrafi kodlama isteklerini önbelleğe alma
-  if (url.origin !== self.location.origin) {
+  // Dış API isteklerini (ters coğrafi kodlama, Open-Meteo hava durumu vb.) önbelleğe alma
+  if (
+    url.origin !== self.location.origin ||
+    url.hostname === 'api.open-meteo.com'
+  ) {
     return;
   }
 

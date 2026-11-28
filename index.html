@@ -51,8 +51,8 @@
         <div class="speed-unit">km/s</div>
       </section>
 
-      <!-- Alt Metrik: Rakım -->
-      <section class="metrics-section" aria-label="Rakım bilgisi">
+      <!-- Alt Metrikler: Rakım ve Hava Durumu -->
+      <section class="metrics-section" aria-label="Rakım ve hava durumu bilgisi">
         <div class="metric-card">
           <div class="metric-header">
             <svg class="icon icon-altitude" viewBox="0 0 24 24" aria-hidden="true">
@@ -61,6 +61,19 @@
             <span class="metric-label">RAKIM</span>
           </div>
           <div class="metric-value" id="altitude-value">-- m</div>
+        </div>
+
+        <div class="metric-card" id="weather-card" aria-live="polite">
+          <div class="metric-header">
+            <svg class="icon icon-weather-label" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M19.35 10.04A7.49 7.49 0 0 0 12 4C9.11 4 6.6 5.64 5.35 8.04A5.994 5.994 0 0 0 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96z"/>
+            </svg>
+            <span class="metric-label">HAVA</span>
+          </div>
+          <div class="metric-value weather-value" id="weather-value">
+            <span class="weather-icon" id="weather-icon" aria-hidden="true"></span>
+            <span class="weather-temp" id="weather-temp">--°C</span>
+          </div>
         </div>
       </section>
     </main>
