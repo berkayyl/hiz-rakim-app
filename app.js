@@ -1,0 +1,532 @@
+(() => {
+  'use strict';
+
+  // ===== Sabitler =====
+  const SPEED_MIN_KMH = 2; // 2 km/s altı GPS sapmasını 0 olarak göster
+  const GEOCODE_INTERVAL_MS = 30000; // 30 saniyede bir güncelleme
+  const GEOCODE_DISTANCE_M = 500; // 500 metre hareket edildiğinde güncelleme
+  const GEOCODE_TIMEOUT_MS = 8000;
+
+  // ===== DOM Referansları =====
+  const appEl = document.getElementById('app');
+  const speedValueEl = document.getElementById('speed-value');
+  const altitudeValueEl = document.getElementById('altitude-value');
+  const gpsDotEl = document.getElementById('gps-dot');
+  const gpsAccuracyEl = document.getElementById('gps-accuracy');
+  const locationTextEl = document.getElementById('location-text');
+  const offlineBadgeEl = document.getElementById('offline-badge');
+  const statusBannerEl = document.getElementById('status-banner');
+  const statusBannerTextEl = document.getElementById('status-banner-text');
+  const btnRetryGps = document.getElementById('btn-retry-gps');
+  const btnWakeLock = document.getElementById('btn-wakelock');
+  const btnFullscreen = document.getElementById('btn-fullscreen');
+  const iconFullscreenEnter = document.getElementById('icon-fullscreen-enter');
+  const iconFullscreenExit = document.getElementById('icon-fullscreen-exit');
+  const btnHud = document.getElementById('btn-hud');
+
+  // ===== Uygulama Durumu =====
+  let watchId = null;
+  let lastCoords = null;
+  let lastGeocodeCoords = null;
+  let lastGeocodeTime = 0;
+  let lastKnownLocation = '';
+  let isGeocoding = false;
+
+  let wakeLockSentinel = null;
+  let wakeLockWanted = true;
+  let hudEnabled = false;
+
+  const wakeLockSupported =
+    typeof navigator !== 'undefined' &&
+    'wakeLock' in navigator &&
+    navigator.wakeLock &&
+    typeof navigator.wakeLock.request === 'function';
+
+  // ===== Yardımcı Fonksiyonlar =====
+  function computeSpeedKmh(rawSpeedMs) {
+    if (
+      rawSpeedMs === null ||
+      rawSpeedMs === undefined ||
+      typeof rawSpeedMs !== 'number' ||
+      !Number.isFinite(rawSpeedMs) ||
+      rawSpeedMs < 0
+    ) {
+      return 0;
+    }
+
+    const kmh = rawSpeedMs * 3.6;
+    if (kmh < SPEED_MIN_KMH) {
+      return 0;
+    }
+
+    return Math.round(kmh);
+  }
+
+  function formatAltitude(rawAltitude) {
+    if (
+      rawAltitude === null ||
+      rawAltitude === undefined ||
+      typeof rawAltitude !== 'number' ||
+      !Number.isFinite(rawAltitude)
+    ) {
+      return '-- m';
+    }
+
+    return `${Math.round(rawAltitude)} m`;
+  }
+
+  function haversineMeters(lat1, lon1, lat2, lon2) {
+    const R = 6371000;
+    const toRad = (deg) => (deg * Math.PI) / 180;
+    const dLat = toRad(lat2 - lat1);
+    const dLon = toRad(lon2 - lon1);
+    const a =
+      Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+      Math.cos(toRad(lat1)) *
+        Math.cos(toRad(lat2)) *
+        Math.sin(dLon / 2) *
+        Math.sin(dLon / 2);
+    return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  }
+
+  function cleanPlaceName(value) {
+    if (!value || typeof value !== 'string') return '';
+    return value
+      .trim()
+      .replace(/\s+(İli|İlçesi|Province|District)$/i, '')
+      .trim();
+  }
+
+  function formatDistrictProvince(district, province) {
+    const cleanDistrict = cleanPlaceName(district);
+    const cleanProvince = cleanPlaceName(province);
+
+    if (cleanDistrict && cleanProvince) {
+      if (
+        cleanDistrict.toLocaleLowerCase('tr-TR') ===
+        cleanProvince.toLocaleLowerCase('tr-TR')
+      ) {
+        return cleanProvince;
+      }
+      return `${cleanDistrict} / ${cleanProvince}`;
+    }
+
+    return cleanProvince || cleanDistrict || '';
+  }
+
+  async function fetchJsonWithTimeout(url, timeoutMs = GEOCODE_TIMEOUT_MS) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const response = await fetch(url, {
+        signal: controller.signal,
+        headers: { Accept: 'application/json' }
+      });
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status}`);
+      }
+      return await response.json();
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  // ===== Çevrimdışı Durum Yönetimi =====
+  function updateOnlineIndicator(isOffline) {
+    offlineBadgeEl.hidden = !isOffline;
+    if (isOffline && !lastKnownLocation) {
+      locationTextEl.textContent = 'Çevrimdışı';
+    }
+  }
+
+  // ===== Ters Coğrafi Kodlama (BigDataCloud + Nominatim Yedeği) =====
+  async function reverseGeocodeBigDataCloud(lat, lon) {
+    const url =
+      `https://api.bigdatacloud.net/data/reverse-geocode-client` +
+      `?latitude=${encodeURIComponent(lat)}` +
+      `&longitude=${encodeURIComponent(lon)}` +
+      `&localityLanguage=tr`;
+
+    const data = await fetchJsonWithTimeout(url);
+    const admins = Array.isArray(data?.localityInfo?.administrative)
+      ? data.localityInfo.administrative
+      : [];
+
+    const level4 = admins.find((a) => a && a.adminLevel === 4)?.name;
+    const level6 = admins.find((a) => a && a.adminLevel === 6)?.name;
+
+    const province = level4 || data.principalSubdivision || data.city || '';
+    const district =
+      level6 ||
+      (data.locality && data.locality !== province ? data.locality : '') ||
+      (data.city && data.city !== province ? data.city : '');
+
+    return formatDistrictProvince(district, province);
+  }
+
+  async function reverseGeocodeNominatim(lat, lon) {
+    const url =
+      `https://nominatim.openstreetmap.org/reverse` +
+      `?format=jsonv2` +
+      `&lat=${encodeURIComponent(lat)}` +
+      `&lon=${encodeURIComponent(lon)}` +
+      `&accept-language=tr` +
+      `&zoom=14`;
+
+    const data = await fetchJsonWithTimeout(url);
+    const addr = data?.address || {};
+
+    const province = addr.province || addr.state || addr.city || '';
+    const district =
+      addr.town ||
+      addr.county ||
+      addr.city_district ||
+      addr.district ||
+      addr.municipality ||
+      addr.suburb ||
+      '';
+
+    return formatDistrictProvince(district, province);
+  }
+
+  async function maybeUpdateLocationName(lat, lon, force = false) {
+    if (isGeocoding) return;
+
+    if (!navigator.onLine) {
+      updateOnlineIndicator(true);
+      return;
+    }
+
+    const now = Date.now();
+    const timeElapsed = now - lastGeocodeTime;
+    const movedMeters = lastGeocodeCoords
+      ? haversineMeters(lastGeocodeCoords.lat, lastGeocodeCoords.lon, lat, lon)
+      : Infinity;
+
+    const shouldUpdate =
+      force ||
+      !lastGeocodeCoords ||
+      timeElapsed >= GEOCODE_INTERVAL_MS ||
+      movedMeters >= GEOCODE_DISTANCE_M;
+
+    if (!shouldUpdate) return;
+
+    isGeocoding = true;
+    lastGeocodeTime = now;
+
+    try {
+      let label = '';
+
+      try {
+        label = await reverseGeocodeBigDataCloud(lat, lon);
+      } catch (_) {
+        // BigDataCloud erişilemezse Nominatim yedeğine geç
+      }
+
+      if (!label) {
+        try {
+          label = await reverseGeocodeNominatim(lat, lon);
+        } catch (_) {
+          // Her iki servis de başarısızsa mevcut konumu koru
+        }
+      }
+
+      if (label) {
+        lastKnownLocation = label;
+        lastGeocodeCoords = { lat, lon };
+        locationTextEl.textContent = label;
+        updateOnlineIndicator(false);
+      } else if (!navigator.onLine) {
+        updateOnlineIndicator(true);
+      }
+    } finally {
+      isGeocoding = false;
+    }
+  }
+
+  // ===== GPS Takibi =====
+  function showStatusBanner(message) {
+    statusBannerTextEl.textContent = message;
+    statusBannerEl.hidden = false;
+  }
+
+  function hideStatusBanner() {
+    statusBannerEl.hidden = true;
+  }
+
+  function setGpsIndicator(state, text) {
+    gpsDotEl.dataset.state = state;
+    gpsAccuracyEl.textContent = text;
+  }
+
+  function handlePositionSuccess(position) {
+    hideStatusBanner();
+
+    const { latitude, longitude, speed, altitude, accuracy } = position.coords;
+    lastCoords = { lat: latitude, lon: longitude };
+
+    // Hız
+    const speedKmh = computeSpeedKmh(speed);
+    speedValueEl.textContent = String(speedKmh);
+
+    // Rakım
+    altitudeValueEl.textContent = formatAltitude(altitude);
+
+    // GPS Doğruluğu
+    if (typeof accuracy === 'number' && Number.isFinite(accuracy)) {
+      const roundedAcc = Math.round(accuracy);
+      let signalState = 'good';
+      if (roundedAcc > 50) {
+        signalState = 'weak';
+      } else if (roundedAcc > 20) {
+        signalState = 'medium';
+      }
+      setGpsIndicator(signalState, `±${roundedAcc} m`);
+    } else {
+      setGpsIndicator('medium', 'GPS aktif');
+    }
+
+    // İl / İlçe güncelleme (30 sn veya 500 m kuralı)
+    maybeUpdateLocationName(latitude, longitude);
+  }
+
+  function handlePositionError(error) {
+    if (!error) return;
+
+    switch (error.code) {
+      case error.PERMISSION_DENIED:
+        setGpsIndicator('error', 'İzin yok');
+        showStatusBanner(
+          'Konum izni reddedildi. Hız ve rakım için tarayıcı ayarlarından konum izni verin.'
+        );
+        break;
+      case error.POSITION_UNAVAILABLE:
+        setGpsIndicator('weak', 'Sinyal yok');
+        showStatusBanner(
+          'GPS sinyali alınamıyor. Açık gökyüzü altında olduğunuzdan ve konum servisinin açık olduğundan emin olun.'
+        );
+        break;
+      case error.TIMEOUT:
+        setGpsIndicator('searching', 'GPS aranıyor');
+        break;
+      default:
+        setGpsIndicator('error', 'GPS hatası');
+        showStatusBanner('Konum bilgisi alınırken bir sorun oluştu.');
+        break;
+    }
+  }
+
+  function startGpsWatch() {
+    if (!('geolocation' in navigator)) {
+      setGpsIndicator('error', 'Desteklenmiyor');
+      showStatusBanner('Bu tarayıcı konum (GPS) servisini desteklemiyor.');
+      return;
+    }
+
+    if (watchId !== null) {
+      navigator.geolocation.clearWatch(watchId);
+      watchId = null;
+    }
+
+    hideStatusBanner();
+    setGpsIndicator('searching', 'GPS aranıyor');
+
+    watchId = navigator.geolocation.watchPosition(
+      handlePositionSuccess,
+      handlePositionError,
+      {
+        enableHighAccuracy: true,
+        maximumAge: 1000,
+        timeout: 15000
+      }
+    );
+  }
+
+  // ===== Screen Wake Lock API =====
+  function updateWakeLockButton() {
+    if (!wakeLockSupported) {
+      btnWakeLock.disabled = true;
+      btnWakeLock.setAttribute('aria-pressed', 'false');
+      return;
+    }
+
+    const isActive = Boolean(wakeLockSentinel && !wakeLockSentinel.released);
+    btnWakeLock.setAttribute('aria-pressed', String(isActive || wakeLockWanted));
+  }
+
+  async function requestWakeLock() {
+    if (!wakeLockSupported || !wakeLockWanted) return;
+    if (document.visibilityState !== 'visible') return;
+    if (wakeLockSentinel && !wakeLockSentinel.released) return;
+
+    try {
+      const sentinel = await navigator.wakeLock.request('screen');
+      wakeLockSentinel = sentinel;
+      sentinel.addEventListener('release', () => {
+        if (wakeLockSentinel === sentinel) {
+          wakeLockSentinel = null;
+        }
+        updateWakeLockButton();
+      });
+    } catch (_) {
+      // Desteklenmeyen ortam veya kullanıcı etkileşimi gerektiren durumda sessizce geç
+    } finally {
+      updateWakeLockButton();
+    }
+  }
+
+  async function releaseWakeLock() {
+    if (!wakeLockSentinel) {
+      updateWakeLockButton();
+      return;
+    }
+
+    try {
+      await wakeLockSentinel.release();
+    } catch (_) {
+      // Sessizce geç
+    } finally {
+      wakeLockSentinel = null;
+      updateWakeLockButton();
+    }
+  }
+
+  function setupWakeLock() {
+    if (!wakeLockSupported) {
+      wakeLockWanted = false;
+      updateWakeLockButton();
+      return;
+    }
+
+    requestWakeLock();
+
+    // Bazı tarayıcılarda ilk otomatik istek reddedilirse ilk dokunuşta tekrar dene
+    const retryOnInteraction = () => {
+      if (wakeLockWanted && !wakeLockSentinel) {
+        requestWakeLock();
+      }
+    };
+    window.addEventListener('pointerdown', retryOnInteraction, {
+      passive: true
+    });
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && wakeLockWanted) {
+        requestWakeLock();
+      }
+    });
+
+    btnWakeLock.addEventListener('click', () => {
+      wakeLockWanted = !wakeLockWanted;
+      if (wakeLockWanted) {
+        requestWakeLock();
+      } else {
+        releaseWakeLock();
+      }
+    });
+  }
+
+  // ===== Tam Ekran API (Destekleyen Tarayıcılar İçin) =====
+  function getFullscreenElement() {
+    return document.fullscreenElement || document.webkitFullscreenElement || null;
+  }
+
+  function isFullscreenSupported() {
+    const docEl = document.documentElement;
+    const canRequest = Boolean(
+      docEl.requestFullscreen || docEl.webkitRequestFullscreen
+    );
+    const enabled =
+      document.fullscreenEnabled !== false &&
+      document.webkitFullscreenEnabled !== false;
+    return canRequest && enabled;
+  }
+
+  function updateFullscreenButton() {
+    const active = Boolean(getFullscreenElement());
+    btnFullscreen.setAttribute('aria-pressed', String(active));
+    iconFullscreenEnter.hidden = active;
+    iconFullscreenExit.hidden = !active;
+  }
+
+  function setupFullscreen() {
+    if (!isFullscreenSupported()) {
+      btnFullscreen.hidden = true;
+      return;
+    }
+
+    btnFullscreen.addEventListener('click', async () => {
+      try {
+        if (getFullscreenElement()) {
+          if (document.exitFullscreen) {
+            await document.exitFullscreen();
+          } else if (document.webkitExitFullscreen) {
+            document.webkitExitFullscreen();
+          }
+        } else {
+          const docEl = document.documentElement;
+          if (docEl.requestFullscreen) {
+            await docEl.requestFullscreen({ navigationUI: 'hide' });
+          } else if (docEl.webkitRequestFullscreen) {
+            docEl.webkitRequestFullscreen();
+          }
+        }
+      } catch (_) {
+        // Desteklenmeyen veya engellenen durumda sessizce geç
+      }
+    });
+
+    document.addEventListener('fullscreenchange', updateFullscreenButton);
+    document.addEventListener('webkitfullscreenchange', updateFullscreenButton);
+    updateFullscreenButton();
+  }
+
+  // ===== HUD (Ayna) Modu =====
+  function setupHudMode() {
+    btnHud.addEventListener('click', () => {
+      hudEnabled = !hudEnabled;
+      appEl.classList.toggle('hud-mode', hudEnabled);
+      btnHud.setAttribute('aria-pressed', String(hudEnabled));
+    });
+  }
+
+  // ===== Service Worker Kaydı =====
+  function registerServiceWorker() {
+    if (!('serviceWorker' in navigator)) return;
+    if (window.location.protocol !== 'https:' && window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1') {
+      return;
+    }
+
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('./sw.js').catch(() => {
+        // Kayıt başarısız olursa uygulamayı etkilemeden devam et
+      });
+    });
+  }
+
+  // ===== Başlatma =====
+  function init() {
+    updateOnlineIndicator(!navigator.onLine);
+
+    window.addEventListener('offline', () => {
+      updateOnlineIndicator(true);
+    });
+
+    window.addEventListener('online', () => {
+      updateOnlineIndicator(false);
+      if (lastCoords) {
+        maybeUpdateLocationName(lastCoords.lat, lastCoords.lon, true);
+      }
+    });
+
+    btnRetryGps.addEventListener('click', startGpsWatch);
+
+    setupWakeLock();
+    setupFullscreen();
+    setupHudMode();
+    registerServiceWorker();
+    startGpsWatch();
+  }
+
+  init();
+})();
