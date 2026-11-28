@@ -30,6 +30,10 @@
           <time class="clock-display" id="clock-display" aria-label="Saat">--:--</time>
 
           <div class="top-bar-pills">
+            <button type="button" class="theme-btn" id="btn-theme" aria-label="Kokpit rengini değiştir" title="Tema: Buz Mavisi">
+              <span class="theme-swatch" aria-hidden="true"></span>
+            </button>
+
             <div class="compass-pill" id="compass-pill" data-active="false" aria-live="polite" title="Gidiş yönü">
               <svg class="icon compass-arrow" id="compass-arrow" viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M12 2L4.5 20.29l.71.71L12 18l6.79 3 .71-.71z"/>
@@ -70,7 +74,6 @@
               class="speed-gauge-progress"
               id="speed-gauge-progress"
               data-active="false"
-              data-zone="blue"
               d="M 42.61 212 A 124 124 0 1 1 257.39 212"
             />
           </svg>
@@ -85,8 +88,8 @@
       <section class="metrics-section" aria-label="Rakım ve hava durumu bilgisi">
         <div class="metric-card">
           <div class="metric-header">
-            <svg class="icon icon-altitude" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M14 6l-3.75 5 2.85 3.8-1.6 1.2C9.81 13.75 7 10 7 10l-6 8h22L14 6z"/>
+            <svg class="icon icon-outline icon-altitude" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M3 19l6.5-11 4.2 7 2.8-4.2L21 19H3z"/>
             </svg>
             <span class="metric-label">RAKIM</span>
           </div>
@@ -95,15 +98,12 @@
 
         <div class="metric-card" id="weather-card" aria-live="polite">
           <div class="metric-header">
-            <svg class="icon icon-weather-label" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M19.35 10.04A7.49 7.49 0 0 0 12 4C9.11 4 6.6 5.64 5.35 8.04A5.994 5.994 0 0 0 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96z"/>
+            <svg class="icon icon-outline icon-weather-label" id="weather-svg" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M6.5 19h11a4.5 4.5 0 0 0 .9-8.9A6 6 0 0 0 6.7 8.4 4 4 0 0 0 6.5 19z"/>
             </svg>
             <span class="metric-label">HAVA</span>
           </div>
-          <div class="metric-value weather-value" id="weather-value">
-            <span class="weather-icon" id="weather-icon" aria-hidden="true"></span>
-            <span class="weather-temp" id="weather-temp">--°C</span>
-          </div>
+          <div class="metric-value" id="weather-temp">--°C</div>
         </div>
       </section>
 

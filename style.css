@@ -1,22 +1,44 @@
-/* ===== Temel Değişkenler & Saf Siyah AMOLED Tema ===== */
-:root {
+/* ===== Temel Değişkenler & Kokpit Renk Temaları ===== */
+:root,
+:root[data-theme="blue"] {
   --bg: #000000;
   --surface: #0f1217;
-  --surface-active: #162421;
   --border: #1e242e;
   --text-primary: #ffffff;
   --text-secondary: #98a2b3;
   --text-muted: #667085;
-  --accent: #00e676;
-  --accent-dim: rgba(0, 230, 118, 0.16);
-  --accent-border: rgba(0, 230, 118, 0.45);
-  --cyan: #00e5ff;
-  --amber: #ffb300;
-  --danger: #ff5252;
+  --accent: #38bdf8;
+  --accent-soft: rgba(56, 189, 248, 0.14);
+  --accent-border: rgba(56, 189, 248, 0.48);
+  --accent-glow: rgba(56, 189, 248, 0.55);
+  --status-good: #22c55e;
+  --amber: #f59e0b;
+  --danger: #ef4444;
   --radius-pill: 999px;
   --radius-card: 18px;
   --radius-btn: 14px;
   --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
+
+:root[data-theme="amber"] {
+  --accent: #f59e0b;
+  --accent-soft: rgba(245, 158, 11, 0.14);
+  --accent-border: rgba(245, 158, 11, 0.48);
+  --accent-glow: rgba(245, 158, 11, 0.55);
+}
+
+:root[data-theme="red"] {
+  --accent: #ef4444;
+  --accent-soft: rgba(239, 68, 68, 0.15);
+  --accent-border: rgba(239, 68, 68, 0.5);
+  --accent-glow: rgba(239, 68, 68, 0.58);
+}
+
+:root[data-theme="green"] {
+  --accent: #22c55e;
+  --accent-soft: rgba(34, 197, 94, 0.14);
+  --accent-border: rgba(34, 197, 94, 0.48);
+  --accent-glow: rgba(34, 197, 94, 0.55);
 }
 
 *,
@@ -93,6 +115,34 @@ body {
   flex-shrink: 0;
 }
 
+.theme-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: border-color 0.2s ease, transform 0.12s ease, background-color 0.2s ease;
+}
+
+.theme-btn:active {
+  transform: scale(0.92);
+}
+
+.theme-swatch {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background-color: var(--accent);
+  box-shadow: 0 0 8px var(--accent-glow);
+  transition: background-color 0.25s ease, box-shadow 0.25s ease;
+}
+
 .clock-display {
   font-size: clamp(1.9rem, 8vw, 2.75rem);
   font-weight: 700;
@@ -125,9 +175,9 @@ body {
 .compass-arrow {
   width: 16px;
   height: 16px;
-  color: var(--cyan);
+  color: var(--accent);
   transform-origin: center;
-  transition: transform 0.3s ease;
+  transition: transform 0.3s ease, color 0.25s ease;
 }
 
 .compass-pill[data-active="false"] .compass-arrow {
@@ -172,8 +222,17 @@ body {
   flex-shrink: 0;
 }
 
+.icon-outline {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 .icon-pin {
-  color: var(--cyan);
+  color: var(--accent);
+  transition: color 0.25s ease;
 }
 
 .offline-badge {
@@ -213,8 +272,8 @@ body {
 }
 
 .gps-dot[data-state="good"] {
-  background-color: var(--accent);
-  box-shadow: 0 0 8px rgba(0, 230, 118, 0.7);
+  background-color: var(--status-good);
+  box-shadow: 0 0 8px rgba(34, 197, 94, 0.7);
 }
 
 .gps-dot[data-state="medium"] {
@@ -276,35 +335,15 @@ body {
 }
 
 .speed-gauge-progress {
-  stroke: #38bdf8;
+  stroke: var(--accent);
   stroke-dasharray: 519.41;
   stroke-dashoffset: 519.41;
-  filter: drop-shadow(0 0 8px rgba(56, 189, 248, 0.55));
+  filter: drop-shadow(0 0 9px var(--accent-glow));
   transition: stroke-dashoffset 0.25s ease-out, stroke 0.3s ease, filter 0.3s ease, opacity 0.2s ease;
 }
 
 .speed-gauge-progress[data-active="false"] {
   opacity: 0;
-}
-
-.speed-gauge-progress[data-zone="blue"] {
-  stroke: #38bdf8;
-  filter: drop-shadow(0 0 8px rgba(56, 189, 248, 0.55));
-}
-
-.speed-gauge-progress[data-zone="green"] {
-  stroke: #22c55e;
-  filter: drop-shadow(0 0 8px rgba(34, 197, 94, 0.55));
-}
-
-.speed-gauge-progress[data-zone="amber"] {
-  stroke: #f59e0b;
-  filter: drop-shadow(0 0 9px rgba(245, 158, 11, 0.6));
-}
-
-.speed-gauge-progress[data-zone="red"] {
-  stroke: #ef4444;
-  filter: drop-shadow(0 0 10px rgba(239, 68, 68, 0.65));
 }
 
 .speed-readout {
@@ -368,16 +407,12 @@ body {
   color: var(--text-secondary);
 }
 
-.icon-altitude {
-  width: 19px;
-  height: 19px;
-  color: var(--accent);
-}
-
+.icon-altitude,
 .icon-weather-label {
-  width: 19px;
-  height: 19px;
-  color: var(--cyan);
+  width: 20px;
+  height: 20px;
+  color: var(--accent);
+  transition: color 0.25s ease;
 }
 
 .metric-label {
@@ -395,21 +430,6 @@ body {
   font-variant-numeric: tabular-nums;
   font-feature-settings: "tnum" 1;
   white-space: nowrap;
-}
-
-.weather-value {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-}
-
-.weather-icon {
-  font-size: 0.92em;
-  line-height: 1;
-}
-
-.weather-icon:empty {
-  display: none;
 }
 
 /* ===== Yol Bilgisayarı (Trip) Şeridi ===== */
@@ -499,15 +519,15 @@ body {
 }
 
 .perf-card[data-state="armed"] {
-  border-color: var(--accent-border);
+  border-color: rgba(34, 197, 94, 0.5);
 }
 
 .perf-card[data-state="running"] {
-  border-color: rgba(0, 229, 255, 0.55);
+  border-color: var(--accent-border);
 }
 
 .perf-card[data-state="finished"] {
-  border-color: var(--accent);
+  border-color: var(--status-good);
 }
 
 .perf-header {
@@ -546,11 +566,11 @@ body {
 
 .perf-card[data-state="armed"] .perf-status,
 .perf-card[data-state="finished"] .perf-status {
-  color: var(--accent);
+  color: var(--status-good);
 }
 
 .perf-card[data-state="running"] .perf-status {
-  color: var(--cyan);
+  color: var(--accent);
 }
 
 .perf-reset-btn {
@@ -598,11 +618,11 @@ body {
 }
 
 .perf-card[data-state="running"] .perf-timer {
-  color: var(--cyan);
+  color: var(--accent);
 }
 
 .perf-card[data-state="finished"] .perf-timer {
-  color: var(--accent);
+  color: var(--status-good);
 }
 
 .perf-best {
@@ -692,7 +712,7 @@ body {
 
 .control-btn[aria-pressed="true"],
 .control-btn.flash-active {
-  background-color: var(--surface-active);
+  background-color: var(--accent-soft);
   border-color: var(--accent-border);
   color: var(--accent);
 }
@@ -713,6 +733,7 @@ body {
 }
 
 .app.hud-mode .location-pill,
+.app.hud-mode .theme-btn,
 .app.hud-mode .compass-pill,
 .app.hud-mode .gps-pill,
 .app.hud-mode .metric-card,
@@ -801,6 +822,16 @@ body {
 
   .clock-display {
     font-size: clamp(1.45rem, 6.5vh, 2.2rem);
+  }
+
+  .theme-btn {
+    width: 30px;
+    height: 30px;
+  }
+
+  .theme-swatch {
+    width: 11px;
+    height: 11px;
   }
 
   .location-pill,

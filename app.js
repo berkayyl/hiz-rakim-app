@@ -8,6 +8,13 @@
   const PERF_START_KMH = 2; // 0–100 ölçer başlama eşiği (> 2 km/s)
   const PERF_TARGET_KMH = 100; // Hedef hız (100 km/s)
   const PERF_BEST_STORAGE_KEY = 'telemetrix_best_0_100_sec';
+  const THEME_STORAGE_KEY = 'telemetrix_theme';
+  const THEMES = [
+    { id: 'blue', name: 'Buz Mavisi' },
+    { id: 'amber', name: 'Kehribar' },
+    { id: 'red', name: 'Spor Kırmızı' },
+    { id: 'green', name: 'Yeşil' }
+  ];
   const COMPASS_DIRECTIONS = ['K', 'KD', 'D', 'GD', 'G', 'GB', 'B', 'KB'];
   const TRIP_MAX_ACCURACY_M = 50; // Yol bilgisayarı mesafe kaydı için en fazla 50 m GPS doğruluğu
   const TRIP_MAX_SEGMENT_SPEED_MS = 120; // Aşırı GPS sıçramalarını filtrele (~432 km/s)
@@ -20,6 +27,7 @@
   // ===== DOM Referansları =====
   const appEl = document.getElementById('app');
   const clockDisplayEl = document.getElementById('clock-display');
+  const btnTheme = document.getElementById('btn-theme');
   const compassPillEl = document.getElementById('compass-pill');
   const compassArrowEl = document.getElementById('compass-arrow');
   const compassDirEl = document.getElementById('compass-dir');
@@ -27,7 +35,7 @@
   const speedValueEl = document.getElementById('speed-value');
   const altitudeValueEl = document.getElementById('altitude-value');
   const weatherCardEl = document.getElementById('weather-card');
-  const weatherIconEl = document.getElementById('weather-icon');
+  const weatherSvgEl = document.getElementById('weather-svg');
   const weatherTempEl = document.getElementById('weather-temp');
   const tripDistanceEl = document.getElementById('trip-distance');
   const tripMaxSpeedEl = document.getElementById('trip-max-speed');
@@ -294,35 +302,55 @@
     }
   }
 
-  // ===== Hava Durumu (Open-Meteo API) =====
+  // ===== Hava Durumu (Open-Meteo API & Dinamik Outline SVG) =====
+  const WEATHER_SVG_PATHS = {
+    clear:
+      '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2.5 12h2M19.5 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+    partlyCloudy:
+      '<path d="M11 4.5V3M16.2 6.3l1-1M5.8 6.3l-1-1M14.5 10a3.5 3.5 0 0 0-6.6-1.2"/><path d="M7 19h10a3.8 3.8 0 0 0 .8-7.5A5.2 5.2 0 0 0 7.4 10.2 3.4 3.4 0 0 0 7 19z"/>',
+    cloudy:
+      '<path d="M6.5 19h11a4.5 4.5 0 0 0 .9-8.9A6 6 0 0 0 6.7 8.4 4 4 0 0 0 6.5 19z"/>',
+    fog:
+      '<path d="M5 8.5h14M3 12.5h18M6 16.5h12"/>',
+    rain:
+      '<path d="M6.5 15h11a4 4 0 0 0 .8-7.9A5.5 5.5 0 0 0 7.2 5.9 3.5 3.5 0 0 0 6.5 15zM8.5 18l-1 3M12.5 18l-1 3M16.5 18l-1 3"/>',
+    snow:
+      '<path d="M12 3v18M4.2 7.5l15.6 9M19.8 7.5l-15.6 9M9.5 4.5L12 7l2.5-2.5M9.5 19.5L12 17l2.5 2.5"/>',
+    storm:
+      '<path d="M6.5 15h11a4 4 0 0 0 .8-7.9A5.5 5.5 0 0 0 7.2 5.9 3.5 3.5 0 0 0 6.5 15zM13 15l-2.5 4h3L11 22"/>'
+  };
+
   function mapWeatherCode(code) {
-    if (code === 0) return { icon: '☀️', label: 'Açık' };
-    if (code === 1 || code === 2) return { icon: '⛅', label: 'Parçalı bulutlu' };
-    if (code === 3) return { icon: '☁️', label: 'Bulutlu' };
-    if (code === 45 || code === 48) return { icon: '🌫️', label: 'Sisli' };
-    if ((code >= 51 && code <= 57)) return { icon: '🌦️', label: 'Çiseleme' };
-    if ((code >= 61 && code <= 67) || (code >= 80 && code <= 82)) {
-      return { icon: '🌧️', label: 'Yağmurlu' };
+    if (code === 0) return { key: 'clear', label: 'Açık' };
+    if (code === 1 || code === 2) return { key: 'partlyCloudy', label: 'Parçalı bulutlu' };
+    if (code === 3) return { key: 'cloudy', label: 'Bulutlu' };
+    if (code === 45 || code === 48) return { key: 'fog', label: 'Sisli' };
+    if (
+      (code >= 51 && code <= 57) ||
+      (code >= 61 && code <= 67) ||
+      (code >= 80 && code <= 82)
+    ) {
+      return { key: 'rain', label: 'Yağmurlu' };
     }
     if ((code >= 71 && code <= 77) || code === 85 || code === 86) {
-      return { icon: '❄️', label: 'Karlı' };
+      return { key: 'snow', label: 'Karlı' };
     }
     if (code === 95 || code === 96 || code === 99) {
-      return { icon: '⛈️', label: 'Fırtınalı' };
+      return { key: 'storm', label: 'Fırtınalı' };
     }
-    return { icon: '🌡️', label: 'Hava durumu' };
+    return { key: 'cloudy', label: 'Hava durumu' };
   }
 
   function renderWeather(weather) {
     if (!weather) {
-      weatherIconEl.textContent = '';
+      weatherSvgEl.innerHTML = WEATHER_SVG_PATHS.cloudy;
       weatherTempEl.textContent = '--°C';
       weatherCardEl.removeAttribute('title');
       return;
     }
 
-    const { icon, label } = mapWeatherCode(weather.code);
-    weatherIconEl.textContent = icon;
+    const { key, label } = mapWeatherCode(weather.code);
+    weatherSvgEl.innerHTML = WEATHER_SVG_PATHS[key] || WEATHER_SVG_PATHS.cloudy;
     weatherTempEl.textContent = `${Math.round(weather.temp)}°C`;
     weatherCardEl.title = `${label}, ${Math.round(weather.temp)}°C`;
   }
@@ -387,6 +415,49 @@
     }
   }
 
+  // ===== Kokpit Renk Temaları =====
+  let currentThemeIndex = 0;
+
+  function applyTheme(themeId, persist = true) {
+    const idx = THEMES.findIndex((t) => t.id === themeId);
+    const resolvedIndex = idx >= 0 ? idx : 0;
+    const theme = THEMES[resolvedIndex];
+    currentThemeIndex = resolvedIndex;
+
+    document.documentElement.dataset.theme = theme.id;
+    if (btnTheme) {
+      btnTheme.title = `Tema: ${theme.name}`;
+      btnTheme.setAttribute('aria-label', `Tema: ${theme.name}, değiştirmek için dokunun`);
+    }
+
+    if (persist) {
+      try {
+        window.localStorage.setItem(THEME_STORAGE_KEY, theme.id);
+      } catch (_) {
+        // Depolama kısıtlıysa sessizce geç
+      }
+    }
+  }
+
+  function setupThemeSwitcher() {
+    let savedTheme = 'blue';
+    try {
+      const stored = window.localStorage.getItem(THEME_STORAGE_KEY);
+      if (stored) savedTheme = stored;
+    } catch (_) {
+      // Varsayılan temayı kullan
+    }
+
+    applyTheme(savedTheme, false);
+
+    if (btnTheme) {
+      btnTheme.addEventListener('click', () => {
+        const nextTheme = THEMES[(currentThemeIndex + 1) % THEMES.length];
+        applyTheme(nextTheme.id, true);
+      });
+    }
+  }
+
   // ===== Dijital Kadran Yayı (SVG Arc Gauge) =====
   function initSpeedGauge() {
     if (!speedGaugeProgressEl) return;
@@ -403,13 +474,6 @@
     updateSpeedGauge(0);
   }
 
-  function getSpeedGaugeZone(speedKmh) {
-    if (speedKmh >= 160) return 'red';
-    if (speedKmh >= 120) return 'amber';
-    if (speedKmh >= 60) return 'green';
-    return 'blue';
-  }
-
   function updateSpeedGauge(speedKmh) {
     if (!speedGaugeProgressEl) return;
 
@@ -418,7 +482,6 @@
     const offset = gaugeArcLength * (1 - ratio);
 
     speedGaugeProgressEl.dataset.active = clamped > 0 ? 'true' : 'false';
-    speedGaugeProgressEl.dataset.zone = getSpeedGaugeZone(speedKmh);
     speedGaugeProgressEl.style.strokeDashoffset = `${offset.toFixed(2)}`;
   }
 
@@ -1022,6 +1085,7 @@
     btnRetryGps.addEventListener('click', startGpsWatch);
     btnResetTrip.addEventListener('click', resetTrip);
 
+    setupThemeSwitcher();
     initSpeedGauge();
     startClockAndTripTicker();
     setupWakeLock();
