@@ -1,4 +1,4 @@
-const CACHE_NAME = 'hiz-rakim-v5';
+const CACHE_NAME = 'telemetrix-v6';
 
 const APP_SHELL_ASSETS = [
   './',

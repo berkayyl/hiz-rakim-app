@@ -1,7 +1,7 @@
 {
-  "name": "Hız & Rakım",
-  "short_name": "Hız & Rakım",
-  "description": "Araç içi kullanım için mobil uyumlu GPS hız, rakım ve il/ilçe göstergesi",
+  "name": "Telemetrix",
+  "short_name": "Telemetrix",
+  "description": "Telemetrix — Canlı hız, rakım, pusula, hava durumu ve yol bilgisayarı kokpiti",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
