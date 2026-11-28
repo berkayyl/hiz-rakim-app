@@ -3,6 +3,7 @@
 
   // ===== Sabitler =====
   const SPEED_MIN_KMH = 2; // 2 km/s altı GPS sapmasını 0 olarak göster
+  const GAUGE_MAX_KMH = 200; // Kadran yayı 0–200 km/s ölçeği
   const PERF_STOP_KMH = 1; // 0–100 ölçer için durma eşiği (<= 1 km/s)
   const PERF_START_KMH = 2; // 0–100 ölçer başlama eşiği (> 2 km/s)
   const PERF_TARGET_KMH = 100; // Hedef hız (100 km/s)
@@ -22,6 +23,7 @@
   const compassPillEl = document.getElementById('compass-pill');
   const compassArrowEl = document.getElementById('compass-arrow');
   const compassDirEl = document.getElementById('compass-dir');
+  const speedGaugeProgressEl = document.getElementById('speed-gauge-progress');
   const speedValueEl = document.getElementById('speed-value');
   const altitudeValueEl = document.getElementById('altitude-value');
   const weatherCardEl = document.getElementById('weather-card');
@@ -70,6 +72,7 @@
   let lastValidHeading = null;
   let compassRotationDeg = null;
   let lastRawSpeedKmh = 0;
+  let gaugeArcLength = 519.41;
 
   // 0–100 km/s Performans Ölçer durumu
   let perfOpen = false;
@@ -382,6 +385,41 @@
     } finally {
       isFetchingWeather = false;
     }
+  }
+
+  // ===== Dijital Kadran Yayı (SVG Arc Gauge) =====
+  function initSpeedGauge() {
+    if (!speedGaugeProgressEl) return;
+    try {
+      const len = speedGaugeProgressEl.getTotalLength();
+      if (Number.isFinite(len) && len > 0) {
+        gaugeArcLength = len;
+      }
+    } catch (_) {
+      // Varsayılan uzunluğu kullan
+    }
+    speedGaugeProgressEl.style.strokeDasharray = `${gaugeArcLength}`;
+    speedGaugeProgressEl.style.strokeDashoffset = `${gaugeArcLength}`;
+    updateSpeedGauge(0);
+  }
+
+  function getSpeedGaugeZone(speedKmh) {
+    if (speedKmh >= 160) return 'red';
+    if (speedKmh >= 120) return 'amber';
+    if (speedKmh >= 60) return 'green';
+    return 'blue';
+  }
+
+  function updateSpeedGauge(speedKmh) {
+    if (!speedGaugeProgressEl) return;
+
+    const clamped = Math.min(GAUGE_MAX_KMH, Math.max(0, speedKmh));
+    const ratio = clamped / GAUGE_MAX_KMH;
+    const offset = gaugeArcLength * (1 - ratio);
+
+    speedGaugeProgressEl.dataset.active = clamped > 0 ? 'true' : 'false';
+    speedGaugeProgressEl.dataset.zone = getSpeedGaugeZone(speedKmh);
+    speedGaugeProgressEl.style.strokeDashoffset = `${offset.toFixed(2)}`;
   }
 
   // ===== 0–100 km/s Performans Ölçer =====
@@ -718,6 +756,7 @@
         : 0;
     const speedKmh = computeSpeedKmh(speed);
     speedValueEl.textContent = String(speedKmh);
+    updateSpeedGauge(speedKmh);
 
     // 0–100 Performans Ölçer güncelleme
     updatePerfFromSpeed(lastRawSpeedKmh, speedKmh);
@@ -983,6 +1022,7 @@
     btnRetryGps.addEventListener('click', startGpsWatch);
     btnResetTrip.addEventListener('click', resetTrip);
 
+    initSpeedGauge();
     startClockAndTripTicker();
     setupWakeLock();
     setupFullscreen();

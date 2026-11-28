@@ -237,22 +237,93 @@ body {
   white-space: nowrap;
 }
 
-/* ===== Ana Hız Göstergesi ===== */
+/* ===== Ana Hız Göstergesi ve SVG Kadran Yayı ===== */
 .speed-section {
   flex: 1;
   min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 0;
+}
+
+.speed-gauge {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: min(74vw, 37vh, 330px);
+  height: min(74vw, 37vh, 330px);
+  width: min(74vw, 37dvh, 330px);
+  height: min(74vw, 37dvh, 330px);
+}
+
+.speed-gauge-svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  display: block;
+}
+
+.speed-gauge-track,
+.speed-gauge-progress {
+  fill: none;
+  stroke-width: 9;
+  stroke-linecap: round;
+}
+
+.speed-gauge-track {
+  stroke: rgba(255, 255, 255, 0.08);
+}
+
+.speed-gauge-progress {
+  stroke: #38bdf8;
+  stroke-dasharray: 519.41;
+  stroke-dashoffset: 519.41;
+  filter: drop-shadow(0 0 8px rgba(56, 189, 248, 0.55));
+  transition: stroke-dashoffset 0.25s ease-out, stroke 0.3s ease, filter 0.3s ease, opacity 0.2s ease;
+}
+
+.speed-gauge-progress[data-active="false"] {
+  opacity: 0;
+}
+
+.speed-gauge-progress[data-zone="blue"] {
+  stroke: #38bdf8;
+  filter: drop-shadow(0 0 8px rgba(56, 189, 248, 0.55));
+}
+
+.speed-gauge-progress[data-zone="green"] {
+  stroke: #22c55e;
+  filter: drop-shadow(0 0 8px rgba(34, 197, 94, 0.55));
+}
+
+.speed-gauge-progress[data-zone="amber"] {
+  stroke: #f59e0b;
+  filter: drop-shadow(0 0 9px rgba(245, 158, 11, 0.6));
+}
+
+.speed-gauge-progress[data-zone="red"] {
+  stroke: #ef4444;
+  filter: drop-shadow(0 0 10px rgba(239, 68, 68, 0.65));
+}
+
+.speed-readout {
+  position: absolute;
+  inset: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   text-align: center;
-  padding: 4px 0;
+  padding-top: 4%;
+  pointer-events: none;
 }
 
 .speed-value {
-  font-size: clamp(7.5rem, 38vw, 17.5rem);
+  font-size: clamp(4.2rem, min(21vw, 11vh), 8rem);
   font-weight: 700;
-  line-height: 0.92;
+  line-height: 0.94;
   letter-spacing: -0.04em;
   color: var(--text-primary);
   font-variant-numeric: tabular-nums;
@@ -260,8 +331,8 @@ body {
 }
 
 .speed-unit {
-  margin-top: 8px;
-  font-size: clamp(1.25rem, 5vw, 2rem);
+  margin-top: 6px;
+  font-size: clamp(1rem, 3.8vw, 1.45rem);
   font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: lowercase;
@@ -663,7 +734,11 @@ body {
 }
 
 .app.hud-mode .speed-value {
-  color: var(--accent);
+  color: var(--text-primary);
+}
+
+.app.hud-mode .speed-gauge-track {
+  stroke: rgba(255, 255, 255, 0.06);
 }
 
 .app.hud-mode .controls {
@@ -704,13 +779,20 @@ body {
     align-self: center;
   }
 
+  .speed-gauge {
+    width: min(44vw, 68vh, 290px);
+    height: min(44vw, 68vh, 290px);
+    width: min(44vw, 68dvh, 290px);
+    height: min(44vw, 68dvh, 290px);
+  }
+
   .speed-value {
-    font-size: clamp(5.5rem, 45vh, 13.5rem);
+    font-size: clamp(3.6rem, min(13.5vw, 21vh), 6.8rem);
   }
 
   .speed-unit {
-    margin-top: 4px;
-    font-size: clamp(0.95rem, 4.2vh, 1.4rem);
+    margin-top: 3px;
+    font-size: clamp(0.88rem, 3.6vh, 1.2rem);
   }
 
   .top-bar {

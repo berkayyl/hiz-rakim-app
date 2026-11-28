@@ -58,10 +58,27 @@
         </div>
       </header>
 
-      <!-- Ana Hız Göstergesi -->
+      <!-- Ana Hız Göstergesi ve Dijital Kadran Yayı -->
       <section class="speed-section" aria-label="Anlık hız">
-        <div class="speed-value" id="speed-value" aria-live="polite">0</div>
-        <div class="speed-unit">km/s</div>
+        <div class="speed-gauge">
+          <svg class="speed-gauge-svg" viewBox="0 0 300 300" aria-hidden="true">
+            <path
+              class="speed-gauge-track"
+              d="M 42.61 212 A 124 124 0 1 1 257.39 212"
+            />
+            <path
+              class="speed-gauge-progress"
+              id="speed-gauge-progress"
+              data-active="false"
+              data-zone="blue"
+              d="M 42.61 212 A 124 124 0 1 1 257.39 212"
+            />
+          </svg>
+          <div class="speed-readout">
+            <div class="speed-value" id="speed-value" aria-live="polite">0</div>
+            <div class="speed-unit">km/s</div>
+          </div>
+        </div>
       </section>
 
       <!-- Alt Metrikler: Rakım ve Hava Durumu -->
