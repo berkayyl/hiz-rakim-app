@@ -32,8 +32,6 @@
   const btnRetryGps = document.getElementById('btn-retry-gps');
   const btnWakeLock = document.getElementById('btn-wakelock');
   const btnFullscreen = document.getElementById('btn-fullscreen');
-  const iconFullscreenEnter = document.getElementById('icon-fullscreen-enter');
-  const iconFullscreenExit = document.getElementById('icon-fullscreen-exit');
   const btnHud = document.getElementById('btn-hud');
   const btnResetTrip = document.getElementById('btn-reset-trip');
 
@@ -694,8 +692,6 @@
   function updateFullscreenButton() {
     const active = Boolean(getFullscreenElement());
     btnFullscreen.setAttribute('aria-pressed', String(active));
-    iconFullscreenEnter.hidden = active;
-    iconFullscreenExit.hidden = !active;
   }
 
   function setupFullscreen() {
