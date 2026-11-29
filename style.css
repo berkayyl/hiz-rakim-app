@@ -675,7 +675,7 @@ body {
   display: flex;
   align-items: stretch;
   justify-content: center;
-  gap: 5px;
+  gap: 8px;
   width: 100%;
   flex-shrink: 0;
 }
@@ -689,13 +689,13 @@ body {
   align-items: center;
   justify-content: center;
   gap: 4px;
-  padding: 8px 2px;
+  padding: 8px 6px;
   background-color: var(--surface);
   color: var(--text-secondary);
   border: 1px solid var(--border);
   border-radius: var(--radius-btn);
   font-family: inherit;
-  font-size: clamp(0.62rem, 2.35vw, 0.78rem);
+  font-size: clamp(0.68rem, 2.7vw, 0.82rem);
   font-weight: 600;
   line-height: 1.15;
   cursor: pointer;
@@ -725,51 +725,6 @@ body {
 .control-label {
   white-space: nowrap;
   text-align: center;
-}
-
-/* ===== HUD (Ön Cam Yansıtma / Ayna) Modu ===== */
-.app.hud-mode .dashboard {
-  transform: scaleY(-1);
-}
-
-.app.hud-mode .location-pill,
-.app.hud-mode .theme-btn,
-.app.hud-mode .compass-pill,
-.app.hud-mode .gps-pill,
-.app.hud-mode .metric-card,
-.app.hud-mode .trip-section,
-.app.hud-mode .perf-card {
-  background-color: transparent;
-  border-color: transparent;
-}
-
-.app.hud-mode .perf-badge,
-.app.hud-mode .perf-reset-btn {
-  background-color: transparent;
-  border-color: rgba(255, 255, 255, 0.2);
-}
-
-.app.hud-mode .trip-item + .trip-item::before {
-  background-color: rgba(255, 255, 255, 0.16);
-}
-
-.app.hud-mode .speed-value {
-  color: var(--text-primary);
-}
-
-.app.hud-mode .speed-gauge-track {
-  stroke: rgba(255, 255, 255, 0.06);
-}
-
-.app.hud-mode .controls {
-  opacity: 0.24;
-  transition: opacity 0.2s ease;
-}
-
-.app.hud-mode .controls:hover,
-.app.hud-mode .controls:active,
-.app.hud-mode .controls:focus-within {
-  opacity: 1;
 }
 
 /* ===== Yatay (Landscape) Ekran Yerleşimi ===== */

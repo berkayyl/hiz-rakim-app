@@ -49,7 +49,6 @@
   const btnRetryGps = document.getElementById('btn-retry-gps');
   const btnWakeLock = document.getElementById('btn-wakelock');
   const btnFullscreen = document.getElementById('btn-fullscreen');
-  const btnHud = document.getElementById('btn-hud');
   const btnPerf = document.getElementById('btn-perf');
   const btnResetTrip = document.getElementById('btn-reset-trip');
   const perfCardEl = document.getElementById('perf-card');
@@ -91,7 +90,6 @@
 
   let wakeLockSentinel = null;
   let wakeLockWanted = true;
-  let hudEnabled = false;
 
   const wakeLockSupported =
     typeof navigator !== 'undefined' &&
@@ -1033,15 +1031,6 @@
     updateFullscreenButton();
   }
 
-  // ===== HUD (Ayna) Modu =====
-  function setupHudMode() {
-    btnHud.addEventListener('click', () => {
-      hudEnabled = !hudEnabled;
-      appEl.classList.toggle('hud-mode', hudEnabled);
-      btnHud.setAttribute('aria-pressed', String(hudEnabled));
-    });
-  }
-
   // ===== Service Worker Kaydı =====
   function registerServiceWorker() {
     if (!('serviceWorker' in navigator)) return;
@@ -1080,7 +1069,6 @@
     startClockAndTripTicker();
     setupWakeLock();
     setupFullscreen();
-    setupHudMode();
     setupPerfMode();
     registerServiceWorker();
     startGpsWatch();
