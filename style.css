@@ -75,9 +75,9 @@ body {
   background-color: var(--bg);
   padding-top: max(14px, calc(env(safe-area-inset-top) + 8px));
   padding-right: max(16px, env(safe-area-inset-right));
-  padding-bottom: max(14px, env(safe-area-inset-bottom));
+  padding-bottom: max(12px, env(safe-area-inset-bottom));
   padding-left: max(16px, env(safe-area-inset-left));
-  gap: 12px;
+  gap: 8px;
 }
 
 /* ===== Gösterge Alanı ===== */
@@ -88,8 +88,7 @@ body {
   flex-direction: column;
   justify-content: space-between;
   align-items: stretch;
-  gap: 12px;
-  transition: transform 0.25s ease;
+  gap: 8px;
 }
 
 /* ===== Üst Bar: Dijital Saat, GPS Doğruluğu ve Konum ===== */
@@ -310,10 +309,10 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: min(74vw, 37vh, 330px);
-  height: min(74vw, 37vh, 330px);
-  width: min(74vw, 37dvh, 330px);
-  height: min(74vw, 37dvh, 330px);
+  width: min(66vw, 31vh, 300px);
+  height: min(66vw, 31vh, 300px);
+  width: min(66vw, 31dvh, 300px);
+  height: min(66vw, 31dvh, 300px);
 }
 
 .speed-gauge-svg {
@@ -359,7 +358,7 @@ body {
 }
 
 .speed-value {
-  font-size: clamp(4.2rem, min(21vw, 11vh), 8rem);
+  font-size: clamp(3.8rem, min(19vw, 9.8vh), 7.2rem);
   font-weight: 700;
   line-height: 0.94;
   letter-spacing: -0.04em;
@@ -369,12 +368,307 @@ body {
 }
 
 .speed-unit {
-  margin-top: 6px;
-  font-size: clamp(1rem, 3.8vw, 1.45rem);
+  margin-top: 4px;
+  font-size: clamp(0.95rem, 3.5vw, 1.35rem);
   font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: lowercase;
   color: var(--text-secondary);
+}
+
+/* ===== Canlı Arazi Telemetri / Yükselti Profili ===== */
+.elevation-card {
+  --elev-color: var(--accent);
+  --elev-glow: var(--accent-glow);
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 460px;
+  height: 74px;
+  margin: 0 auto;
+  background-color: #05070a;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 7px 12px 6px;
+  gap: 3px;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: border-color 0.2s ease, transform 0.12s ease;
+}
+
+.elevation-card:active {
+  transform: scale(0.985);
+}
+
+.elevation-card[data-slope="climb"],
+.elev-modal-backdrop[data-slope="climb"] {
+  --elev-color: #f59e0b;
+  --elev-glow: rgba(245, 158, 11, 0.55);
+}
+
+.elevation-card[data-slope="climb-steep"],
+.elev-modal-backdrop[data-slope="climb-steep"] {
+  --elev-color: #ef4444;
+  --elev-glow: rgba(239, 68, 68, 0.6);
+}
+
+.elevation-card[data-slope="descent"],
+.elev-modal-backdrop[data-slope="descent"] {
+  --elev-color: #22c55e;
+  --elev-glow: rgba(34, 197, 94, 0.55);
+}
+
+.elevation-card[data-slope="descent-steep"],
+.elev-modal-backdrop[data-slope="descent-steep"] {
+  --elev-color: #38bdf8;
+  --elev-glow: rgba(56, 189, 248, 0.55);
+}
+
+.elev-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.elev-totals {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.elev-stat {
+  font-size: clamp(0.68rem, 2.6vw, 0.78rem);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+  white-space: nowrap;
+}
+
+.elev-climb {
+  color: #f59e0b;
+}
+
+.elev-descent {
+  color: #22c55e;
+}
+
+.elev-grade {
+  font-size: clamp(0.7rem, 2.7vw, 0.82rem);
+  font-weight: 700;
+  color: var(--elev-color);
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+  white-space: nowrap;
+  transition: color 0.3s ease;
+}
+
+.elev-chart-wrap {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  position: relative;
+}
+
+.elev-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  overflow: visible;
+}
+
+.elev-line {
+  fill: none;
+  stroke: var(--elev-color);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 0 5px var(--elev-glow));
+  transition: stroke 0.35s ease, filter 0.35s ease;
+}
+
+.elev-line-modal {
+  stroke-width: 2.5;
+}
+
+.elev-grid-line {
+  stroke: rgba(255, 255, 255, 0.07);
+  stroke-width: 1;
+  stroke-dasharray: 3 4;
+}
+
+.elev-grid-label {
+  fill: var(--text-muted);
+  font-size: 10px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.elev-marker-text {
+  fill: #e2e8f0;
+  font-size: 9.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  paint-order: stroke;
+  stroke: #000000;
+  stroke-width: 3px;
+  stroke-linejoin: round;
+}
+
+.elev-marker-text-modal {
+  font-size: 11px;
+}
+
+.elev-marker-peak {
+  fill: #f59e0b;
+}
+
+.elev-marker-valley {
+  fill: #38bdf8;
+}
+
+.elev-pulse-core {
+  fill: #ffffff;
+  stroke: var(--elev-color);
+  stroke-width: 2;
+  transition: stroke 0.35s ease;
+}
+
+.elev-pulse-ring {
+  fill: var(--elev-color);
+  opacity: 0.45;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: elev-pulse 1.9s ease-out infinite;
+  transition: fill 0.35s ease;
+}
+
+/* ===== Arazi Profili Detay Penceresi (AMOLED Modal) ===== */
+.elev-modal-backdrop {
+  --elev-color: var(--accent);
+  --elev-glow: var(--accent-glow);
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: rgba(0, 0, 0, 0.88);
+  padding:
+    max(16px, env(safe-area-inset-top))
+    max(16px, env(safe-area-inset-right))
+    max(16px, env(safe-area-inset-bottom))
+    max(16px, env(safe-area-inset-left));
+}
+
+.elev-modal-backdrop[hidden] {
+  display: none;
+}
+
+.elev-modal-card {
+  width: 100%;
+  max-width: 520px;
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  background-color: #06080c;
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  padding: 16px;
+  overflow-y: auto;
+}
+
+.elev-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.elev-modal-title-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.elev-modal-title {
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  letter-spacing: -0.01em;
+}
+
+.elev-modal-grade {
+  font-size: 0.85rem;
+  padding: 3px 9px;
+  border-radius: var(--radius-pill);
+  background-color: rgba(255, 255, 255, 0.06);
+}
+
+.elev-modal-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text-primary);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.elev-modal-close:active {
+  transform: scale(0.94);
+}
+
+.elev-modal-chart-wrap {
+  width: 100%;
+  height: clamp(145px, 28vh, 210px);
+  background-color: #000000;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 10px 10px 8px;
+}
+
+.elev-modal-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.elev-modal-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 10px 10px;
+}
+
+.elev-modal-stat-label {
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.elev-modal-stat-value {
+  font-size: clamp(0.95rem, 3.6vw, 1.15rem);
+  font-weight: 700;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+  white-space: nowrap;
 }
 
 /* ===== Rakım & Hava Durumu Kartları ===== */
@@ -495,6 +789,7 @@ body {
 }
 
 /* ===== 0–100 km/s Performans Ölçer Kartı ===== */
+.app.perf-open .elevation-card,
 .app.perf-open .metrics-section,
 .app.perf-open .trip-section {
   display: none;
@@ -737,16 +1032,17 @@ body {
 
   .dashboard {
     display: grid;
-    grid-template-columns: 1.2fr 1fr;
-    grid-template-rows: auto auto auto;
+    grid-template-columns: 1.15fr 1fr;
+    grid-template-rows: auto auto auto auto;
     grid-template-areas:
       "speed top"
+      "speed elevation"
       "speed metrics"
       "speed trip";
     align-content: center;
     align-items: center;
-    column-gap: 18px;
-    row-gap: 8px;
+    column-gap: 16px;
+    row-gap: 6px;
   }
 
   .speed-section {
@@ -755,19 +1051,40 @@ body {
   }
 
   .speed-gauge {
-    width: min(44vw, 68vh, 290px);
-    height: min(44vw, 68vh, 290px);
-    width: min(44vw, 68dvh, 290px);
-    height: min(44vw, 68dvh, 290px);
+    width: min(44vw, 68vh, 285px);
+    height: min(44vw, 68vh, 285px);
+    width: min(44vw, 68dvh, 285px);
+    height: min(44vw, 68dvh, 285px);
   }
 
   .speed-value {
-    font-size: clamp(3.6rem, min(13.5vw, 21vh), 6.8rem);
+    font-size: clamp(3.5rem, min(13vw, 20vh), 6.5rem);
   }
 
   .speed-unit {
     margin-top: 3px;
-    font-size: clamp(0.88rem, 3.6vh, 1.2rem);
+    font-size: clamp(0.85rem, 3.5vh, 1.15rem);
+  }
+
+  .elevation-card {
+    grid-area: elevation;
+    max-width: none;
+    height: 60px;
+    margin: 0;
+    padding: 5px 10px 4px;
+  }
+
+  .elev-modal-chart-wrap {
+    height: clamp(105px, 34vh, 155px);
+  }
+
+  .elev-modal-card {
+    gap: 10px;
+    padding: 12px 14px;
+  }
+
+  .elev-modal-stat {
+    padding: 7px 9px;
   }
 
   .top-bar {
@@ -842,7 +1159,7 @@ body {
 
   .perf-card {
     grid-column: 2;
-    grid-row: 2 / 4;
+    grid-row: 2 / 5;
     max-width: none;
     margin: 0;
     padding: 10px 14px;
@@ -902,5 +1219,20 @@ body {
   50% {
     opacity: 0.35;
     transform: scale(0.85);
+  }
+}
+
+@keyframes elev-pulse {
+  0% {
+    opacity: 0.65;
+    transform: scale(1);
+  }
+  70% {
+    opacity: 0;
+    transform: scale(2.6);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(2.6);
   }
 }

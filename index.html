@@ -84,6 +84,27 @@
         </div>
       </section>
 
+      <!-- Canlı Arazi Telemetri / Tırmanış-İniş Profili -->
+      <section
+        class="elevation-card"
+        id="elevation-profile-card"
+        data-slope="flat"
+        role="button"
+        tabindex="0"
+        aria-label="Canlı arazi yükselti profili, detayları açmak için dokunun"
+      >
+        <div class="elev-header">
+          <div class="elev-totals">
+            <span class="elev-stat elev-climb" id="elev-climb">↗ +0 m</span>
+            <span class="elev-stat elev-descent" id="elev-descent">↘ -0 m</span>
+          </div>
+          <span class="elev-grade" id="elev-grade">--</span>
+        </div>
+        <div class="elev-chart-wrap" id="elev-mini-wrap">
+          <svg class="elev-svg" id="elev-mini-svg" aria-hidden="true"></svg>
+        </div>
+      </section>
+
       <!-- Alt Metrikler: Rakım ve Hava Durumu -->
       <section class="metrics-section" aria-label="Rakım ve hava durumu bilgisi">
         <div class="metric-card">
@@ -193,6 +214,54 @@
         <span class="control-label">Sıfırla</span>
       </button>
     </footer>
+  </div>
+
+  <!-- Arazi Profili Detay Penceresi (Modal) -->
+  <div class="elev-modal-backdrop" id="elevation-modal" data-slope="flat" role="dialog" aria-modal="true" aria-labelledby="elev-modal-title" hidden>
+    <div class="elev-modal-card" id="elev-modal-card">
+      <div class="elev-modal-header">
+        <div class="elev-modal-title-group">
+          <h2 class="elev-modal-title" id="elev-modal-title">Arazi Profili</h2>
+          <span class="elev-grade elev-modal-grade" id="elev-modal-grade">--</span>
+        </div>
+        <button type="button" class="elev-modal-close" id="btn-close-elev-modal" aria-label="Kapat">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/>
+          </svg>
+        </button>
+      </div>
+
+      <div class="elev-modal-chart-wrap" id="elev-modal-wrap">
+        <svg class="elev-svg" id="elev-modal-svg" aria-hidden="true"></svg>
+      </div>
+
+      <div class="elev-modal-stats">
+        <div class="elev-modal-stat">
+          <span class="elev-modal-stat-label">BAŞLANGIÇ</span>
+          <span class="elev-modal-stat-value" id="elev-stat-start">-- m</span>
+        </div>
+        <div class="elev-modal-stat">
+          <span class="elev-modal-stat-label">GÜNCEL</span>
+          <span class="elev-modal-stat-value" id="elev-stat-current">-- m</span>
+        </div>
+        <div class="elev-modal-stat">
+          <span class="elev-modal-stat-label">ZİRVE (MAKS)</span>
+          <span class="elev-modal-stat-value" id="elev-stat-max">-- m</span>
+        </div>
+        <div class="elev-modal-stat">
+          <span class="elev-modal-stat-label">DİP (MİN)</span>
+          <span class="elev-modal-stat-value" id="elev-stat-min">-- m</span>
+        </div>
+        <div class="elev-modal-stat">
+          <span class="elev-modal-stat-label">TOPLAM TIRMANIŞ</span>
+          <span class="elev-modal-stat-value elev-climb" id="elev-stat-climb">↗ +0 m</span>
+        </div>
+        <div class="elev-modal-stat">
+          <span class="elev-modal-stat-label">TOPLAM İNİŞ</span>
+          <span class="elev-modal-stat-value elev-descent" id="elev-stat-descent">↘ -0 m</span>
+        </div>
+      </div>
+    </div>
   </div>
 
   <script src="app.js" defer></script>

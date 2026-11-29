@@ -17,6 +17,14 @@
   ];
   const COMPASS_DIRECTIONS = ['K', 'KD', 'D', 'GD', 'G', 'GB', 'B', 'KB'];
   const TRIP_MAX_ACCURACY_M = 50; // Yol bilgisayarı hız/süre kaydı için en fazla 50 m GPS doğruluğu
+  const ELEV_MIN_MOVE_KMH = 3; // Yükselti profili için minimum hareket hızı
+  const ELEV_MIN_POINT_DIST_M = 15; // Profil noktaları arası minimum mesafe
+  const ELEV_MAX_SEGMENT_SPEED_MS = 120; // Hatalı GPS sıçramasını ele (~432 km/s)
+  const ELEV_HYSTERESIS_M = 3; // Toplam tırmanış/iniş için minimum 3 m eşik
+  const ELEV_GRADE_WINDOW_MIN_M = 50; // Eğim hesabı için geri bakış mesafesi (~40-80 m)
+  const ELEV_GRADE_WINDOW_MAX_M = 250; // Çok eski noktalarla eğim hesaplamayı önle
+  const ELEV_GRADE_CLAMP = 25; // Aşırı GPS sıçramalarını ±25% ile sınırla
+  const ELEV_MAX_RENDER_POINTS = 140; // Uzun yolculuklarda pürüzsüz çizim için nokta limiti
   const GEOCODE_INTERVAL_MS = 30000; // 30 saniyede bir güncelleme
   const GEOCODE_DISTANCE_M = 500; // 500 metre hareket edildiğinde güncelleme
   const WEATHER_INTERVAL_MS = 10 * 60 * 1000; // 10 dakikada bir güncelleme
@@ -56,6 +64,23 @@
   const perfTimerEl = document.getElementById('perf-timer');
   const perfBestEl = document.getElementById('perf-best');
   const btnPerfReset = document.getElementById('btn-perf-reset');
+  const elevCardEl = document.getElementById('elevation-profile-card');
+  const elevClimbEl = document.getElementById('elev-climb');
+  const elevDescentEl = document.getElementById('elev-descent');
+  const elevGradeEl = document.getElementById('elev-grade');
+  const elevMiniWrapEl = document.getElementById('elev-mini-wrap');
+  const elevMiniSvgEl = document.getElementById('elev-mini-svg');
+  const elevModalEl = document.getElementById('elevation-modal');
+  const elevModalGradeEl = document.getElementById('elev-modal-grade');
+  const btnCloseElevModal = document.getElementById('btn-close-elev-modal');
+  const elevModalWrapEl = document.getElementById('elev-modal-wrap');
+  const elevModalSvgEl = document.getElementById('elev-modal-svg');
+  const elevStatStartEl = document.getElementById('elev-stat-start');
+  const elevStatCurrentEl = document.getElementById('elev-stat-current');
+  const elevStatMaxEl = document.getElementById('elev-stat-max');
+  const elevStatMinEl = document.getElementById('elev-stat-min');
+  const elevStatClimbEl = document.getElementById('elev-stat-climb');
+  const elevStatDescentEl = document.getElementById('elev-stat-descent');
 
   // ===== Uygulama Durumu =====
   let watchId = null;
@@ -88,6 +113,19 @@
   let perfBestSec = null;
   let perfRafId = null;
 
+  // Canlı arazi yükselti profili (tüm yolculuk) durumu
+  let elevationPoints = []; // { dist: number, alt: number, time: number }
+  let elevationCumDistM = 0;
+  let lastElevGpsPoint = null; // { lat: number, lon: number, time: number }
+  let smoothedAltitude = null;
+  let elevationStartAlt = null;
+  let hysteresisAnchorAlt = null;
+  let totalClimbMeters = 0;
+  let totalDescentMeters = 0;
+  let smoothedGradePercent = null;
+  let currentSlopeState = 'flat';
+  let elevModalOpen = false;
+
   let wakeLockSentinel = null;
   let wakeLockWanted = true;
 
@@ -115,19 +153,6 @@
     }
 
     return Math.round(kmh);
-  }
-
-  function parseRoundedAltitude(rawAltitude) {
-    if (
-      rawAltitude === null ||
-      rawAltitude === undefined ||
-      typeof rawAltitude !== 'number' ||
-      !Number.isFinite(rawAltitude)
-    ) {
-      return null;
-    }
-
-    return Math.round(rawAltitude);
   }
 
   function formatAltitude(roundedAltitude) {
@@ -459,8 +484,472 @@
       btnTheme.addEventListener('click', () => {
         const nextTheme = THEMES[(currentThemeIndex + 1) % THEMES.length];
         applyTheme(nextTheme.id, true);
+        renderElevationUI();
       });
     }
+  }
+
+  // ===== Canlı Tırmanış / İniş Profili (Arazi Telemetri Grafiği) =====
+  function updateSmoothedAltitude(rawAltitude) {
+    if (
+      rawAltitude === null ||
+      rawAltitude === undefined ||
+      typeof rawAltitude !== 'number' ||
+      !Number.isFinite(rawAltitude)
+    ) {
+      return null;
+    }
+
+    if (smoothedAltitude === null) {
+      smoothedAltitude = rawAltitude;
+    } else {
+      // Hızlı tepki veren ancak 1 sn'lik GPS rakım gürültüsünü yumuşatan EMA filtresi
+      const alpha = lastRawSpeedKmh >= ELEV_MIN_MOVE_KMH ? 0.3 : 0.15;
+      smoothedAltitude += alpha * (rawAltitude - smoothedAltitude);
+    }
+
+    return Math.round(smoothedAltitude);
+  }
+
+  function classifySlopeState(gradePercent, isMoving) {
+    if (!isMoving || gradePercent === null || !Number.isFinite(gradePercent)) {
+      return 'flat';
+    }
+    if (gradePercent >= 5) return 'climb-steep';
+    if (gradePercent >= 1.5) return 'climb';
+    if (gradePercent <= -5) return 'descent-steep';
+    if (gradePercent <= -1.5) return 'descent';
+    return 'flat';
+  }
+
+  function formatGradeText(gradePercent, isMoving) {
+    if (elevationPoints.length === 0) return '--';
+    if (!isMoving) return '0.0%';
+    if (gradePercent === null || !Number.isFinite(gradePercent)) return 'Düz';
+    if (Math.abs(gradePercent) < 0.5) return 'Düz';
+    const sign = gradePercent > 0 ? '+' : '-';
+    return `${sign}%${Math.abs(gradePercent).toFixed(1)}`;
+  }
+
+  function downsampleElevationPoints(points, maxPoints) {
+    const n = points.length;
+    if (n <= maxPoints) return points;
+
+    // Zirve (maks) ve Dip (min) tepelerini koruyan kova tabanlı örnekleme
+    const interiorCount = n - 2;
+    const bucketCount = Math.max(1, Math.floor((maxPoints - 2) / 2));
+    const bucketSize = interiorCount / bucketCount;
+    const sampled = [points[0]];
+
+    for (let b = 0; b < bucketCount; b++) {
+      const start = 1 + Math.floor(b * bucketSize);
+      const end = Math.min(n - 1, 1 + Math.floor((b + 1) * bucketSize));
+      if (start >= end) continue;
+
+      let minIdx = start;
+      let maxIdx = start;
+      for (let i = start + 1; i < end; i++) {
+        if (points[i].alt < points[minIdx].alt) minIdx = i;
+        if (points[i].alt > points[maxIdx].alt) maxIdx = i;
+      }
+
+      if (minIdx === maxIdx) {
+        sampled.push(points[minIdx]);
+      } else if (minIdx < maxIdx) {
+        sampled.push(points[minIdx], points[maxIdx]);
+      } else {
+        sampled.push(points[maxIdx], points[minIdx]);
+      }
+    }
+
+    sampled.push(points[n - 1]);
+    return sampled;
+  }
+
+  function buildSmoothSvgPath(coords) {
+    if (coords.length === 0) return '';
+    if (coords.length === 1) {
+      return `M ${coords[0].x.toFixed(1)} ${coords[0].y.toFixed(1)}`;
+    }
+    if (coords.length === 2) {
+      return `M ${coords[0].x.toFixed(1)} ${coords[0].y.toFixed(1)} L ${coords[1].x.toFixed(1)} ${coords[1].y.toFixed(1)}`;
+    }
+
+    let d = `M ${coords[0].x.toFixed(1)} ${coords[0].y.toFixed(1)}`;
+    for (let i = 0; i < coords.length - 1; i++) {
+      const p0 = coords[Math.max(0, i - 1)];
+      const p1 = coords[i];
+      const p2 = coords[i + 1];
+      const p3 = coords[Math.min(coords.length - 1, i + 2)];
+
+      const cp1x = p1.x + (p2.x - p0.x) / 6;
+      const cp1y = p1.y + (p2.y - p0.y) / 6;
+      const cp2x = p2.x - (p3.x - p1.x) / 6;
+      const cp2y = p2.y - (p3.y - p1.y) / 6;
+
+      // Dikey taşmayı önlemek için kontrol noktalarını p1-p2 aralığına hafifçe kısıtla
+      const minY = Math.min(p1.y, p2.y);
+      const maxY = Math.max(p1.y, p2.y);
+      const clampedCp1y = Math.max(minY, Math.min(maxY, cp1y));
+      const clampedCp2y = Math.max(minY, Math.min(maxY, cp2y));
+
+      d += ` C ${cp1x.toFixed(1)} ${clampedCp1y.toFixed(1)}, ${cp2x.toFixed(1)} ${clampedCp2y.toFixed(1)}, ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
+    }
+    return d;
+  }
+
+  function renderElevationSvg(svgEl, wrapEl, isModal) {
+    if (!svgEl || !wrapEl) return;
+
+    const width = Math.max(160, Math.round(wrapEl.clientWidth) || (isModal ? 420 : 320));
+    const height = Math.max(36, Math.round(wrapEl.clientHeight) || (isModal ? 170 : 44));
+    svgEl.setAttribute('viewBox', `0 0 ${width} ${height}`);
+
+    const gradId = isModal ? 'elev-area-grad-modal' : 'elev-area-grad-mini';
+    const padLeft = isModal ? 38 : 6;
+    const padRight = isModal ? 12 : 8;
+    const padTop = isModal ? 20 : 12;
+    const padBottom = isModal ? 18 : 11;
+    const plotW = Math.max(20, width - padLeft - padRight);
+    const plotH = Math.max(12, height - padTop - padBottom);
+
+    if (elevationPoints.length === 0) {
+      const midY = (padTop + plotH / 2).toFixed(1);
+      svgEl.innerHTML =
+        `<line class="elev-grid-line" x1="${padLeft}" y1="${midY}" x2="${width - padRight}" y2="${midY}" />`;
+      return;
+    }
+
+    const sampled = downsampleElevationPoints(elevationPoints, ELEV_MAX_RENDER_POINTS);
+    let minAlt = Infinity;
+    let maxAlt = -Infinity;
+    let minIdx = 0;
+    let maxIdx = 0;
+
+    for (let i = 0; i < sampled.length; i++) {
+      const a = sampled[i].alt;
+      if (a < minAlt) {
+        minAlt = a;
+        minIdx = i;
+      }
+      if (a > maxAlt) {
+        maxAlt = a;
+        maxIdx = i;
+      }
+    }
+
+    const altSpan = maxAlt - minAlt;
+    const effectiveSpan = Math.max(altSpan, 8); // Düz yolda çizgiyi ortada sabit tut
+    const midAlt = (maxAlt + minAlt) / 2;
+    const yMinAlt = midAlt - effectiveSpan / 2;
+    const yMaxAlt = midAlt + effectiveSpan / 2;
+
+    const firstDist = sampled[0].dist;
+    const totalDist = sampled[sampled.length - 1].dist - firstDist;
+
+    const coords = sampled.map((pt, idx) => {
+      let xRatio = 0;
+      if (sampled.length === 1) {
+        xRatio = 1;
+      } else if (totalDist > 0) {
+        xRatio = (pt.dist - firstDist) / totalDist;
+      } else {
+        xRatio = idx / (sampled.length - 1);
+      }
+
+      const yRatio = (pt.alt - yMinAlt) / (yMaxAlt - yMinAlt);
+      return {
+        x: padLeft + xRatio * plotW,
+        y: padTop + (1 - yRatio) * plotH,
+        alt: pt.alt
+      };
+    });
+
+    // Tek nokta varken soldan sağa düz bir başlangıç çizgisi göster
+    const drawCoords =
+      coords.length === 1
+        ? [{ x: padLeft, y: coords[0].y, alt: coords[0].alt }, coords[0]]
+        : coords;
+
+    const linePath = buildSmoothSvgPath(drawCoords);
+    const baselineY = (height - 1).toFixed(1);
+    const firstPt = drawCoords[0];
+    const lastPt = drawCoords[drawCoords.length - 1];
+    const areaPath =
+      `${linePath} L ${lastPt.x.toFixed(1)} ${baselineY} L ${firstPt.x.toFixed(1)} ${baselineY} Z`;
+
+    let gridMarkup = '';
+    if (isModal) {
+      const levels = [
+        { y: padTop, label: `${Math.round(yMaxAlt)}m` },
+        { y: padTop + plotH / 2, label: `${Math.round(midAlt)}m` },
+        { y: padTop + plotH, label: `${Math.round(yMinAlt)}m` }
+      ];
+      gridMarkup = levels
+        .map(
+          (lv) =>
+            `<line class="elev-grid-line" x1="${padLeft}" y1="${lv.y.toFixed(1)}" x2="${width - padRight}" y2="${lv.y.toFixed(1)}" />` +
+            `<text class="elev-grid-label" x="${padLeft - 5}" y="${(lv.y + 3).toFixed(1)}" text-anchor="end">${lv.label}</text>`
+        )
+        .join('');
+    }
+
+    // Zirve (▲) ve Dip (▼) etiketleri (çakışma korumalı)
+    let markersMarkup = '';
+    if (sampled.length >= 2 && altSpan >= 1) {
+      const peakPt = coords[maxIdx];
+      const valleyPt = coords[minIdx];
+      const textClass = isModal
+        ? 'elev-marker-text elev-marker-text-modal'
+        : 'elev-marker-text';
+
+      const getAnchor = (x) => {
+        if (x < padLeft + 34) return 'start';
+        if (x > width - padRight - 34) return 'end';
+        return 'middle';
+      };
+
+      const peakAnchor = getAnchor(peakPt.x);
+      const peakY = Math.max(isModal ? 12 : 9, peakPt.y - (isModal ? 7 : 5));
+      markersMarkup += `<text class="${textClass} elev-marker-peak" x="${peakPt.x.toFixed(1)}" y="${peakY.toFixed(1)}" text-anchor="${peakAnchor}">▲ ${Math.round(maxAlt)}m</text>`;
+
+      let valleyAnchor = getAnchor(valleyPt.x);
+      let valleyY = Math.min(height - 2, valleyPt.y + (isModal ? 13 : 10));
+
+      // Zirve ve Dip yatayda çok yakınsa çakışmayı önle
+      if (Math.abs(peakPt.x - valleyPt.x) < 52 && Math.abs(peakY - valleyY) < 12) {
+        valleyY = Math.min(height - 2, peakY + 13);
+      }
+
+      markersMarkup += `<text class="${textClass} elev-marker-valley" x="${valleyPt.x.toFixed(1)}" y="${valleyY.toFixed(1)}" text-anchor="${valleyAnchor}">▼ ${Math.round(minAlt)}m</text>`;
+    }
+
+    const lineClass = isModal ? 'elev-line elev-line-modal' : 'elev-line';
+    const coreRadius = isModal ? 4 : 3.2;
+    const ringRadius = isModal ? 6 : 4.6;
+    const hostEl = isModal ? elevModalEl : elevCardEl;
+    const resolvedColor =
+      (hostEl && getComputedStyle(hostEl).getPropertyValue('--elev-color').trim()) ||
+      '#38bdf8';
+
+    svgEl.innerHTML =
+      `<defs>` +
+        `<linearGradient id="${gradId}" x1="0" y1="0" x2="0" y2="1">` +
+          `<stop offset="0%" stop-color="${resolvedColor}" stop-opacity="0.30" />` +
+          `<stop offset="100%" stop-color="#000000" stop-opacity="0" />` +
+        `</linearGradient>` +
+      `</defs>` +
+      gridMarkup +
+      `<path d="${areaPath}" fill="url(#${gradId})" />` +
+      `<path class="${lineClass}" d="${linePath}" />` +
+      markersMarkup +
+      `<circle class="elev-pulse-ring" cx="${lastPt.x.toFixed(1)}" cy="${lastPt.y.toFixed(1)}" r="${ringRadius}" />` +
+      `<circle class="elev-pulse-core" cx="${lastPt.x.toFixed(1)}" cy="${lastPt.y.toFixed(1)}" r="${coreRadius}" />`;
+  }
+
+  function renderElevationUI() {
+    const isMoving = lastRawSpeedKmh >= ELEV_MIN_MOVE_KMH;
+    const climbText = `↗ +${Math.round(totalClimbMeters)} m`;
+    const descentText = `↘ -${Math.round(totalDescentMeters)} m`;
+    const gradeText = formatGradeText(smoothedGradePercent, isMoving);
+    currentSlopeState = classifySlopeState(smoothedGradePercent, isMoving);
+
+    if (elevCardEl) elevCardEl.dataset.slope = currentSlopeState;
+    if (elevModalEl) elevModalEl.dataset.slope = currentSlopeState;
+
+    if (elevClimbEl) elevClimbEl.textContent = climbText;
+    if (elevDescentEl) elevDescentEl.textContent = descentText;
+    if (elevGradeEl) elevGradeEl.textContent = gradeText;
+
+    renderElevationSvg(elevMiniSvgEl, elevMiniWrapEl, false);
+
+    if (elevModalOpen) {
+      if (elevModalGradeEl) elevModalGradeEl.textContent = gradeText;
+      if (elevStatStartEl) {
+        elevStatStartEl.textContent =
+          elevationStartAlt !== null ? `${elevationStartAlt} m` : '-- m';
+      }
+      if (elevStatCurrentEl) {
+        elevStatCurrentEl.textContent =
+          smoothedAltitude !== null ? `${Math.round(smoothedAltitude)} m` : '-- m';
+      }
+      if (elevStatMaxEl) {
+        elevStatMaxEl.textContent =
+          tripMaxAltitude !== null ? `${tripMaxAltitude} m` : '-- m';
+      }
+      if (elevStatMinEl) {
+        elevStatMinEl.textContent =
+          tripMinAltitude !== null ? `${tripMinAltitude} m` : '-- m';
+      }
+      if (elevStatClimbEl) elevStatClimbEl.textContent = climbText;
+      if (elevStatDescentEl) elevStatDescentEl.textContent = descentText;
+
+      renderElevationSvg(elevModalSvgEl, elevModalWrapEl, true);
+    }
+  }
+
+  function updateElevationProfile(lat, lon, rawSpeedKmh, accuracy, roundedAltitude) {
+    if (roundedAltitude === null || smoothedAltitude === null) return;
+
+    const now = Date.now();
+    const hasGoodAccuracy =
+      typeof accuracy === 'number' &&
+      Number.isFinite(accuracy) &&
+      accuracy < TRIP_MAX_ACCURACY_M;
+    const isMoving = rawSpeedKmh >= ELEV_MIN_MOVE_KMH;
+
+    // İlk geçerli rakım noktası
+    if (elevationPoints.length === 0) {
+      elevationStartAlt = roundedAltitude;
+      hysteresisAnchorAlt = smoothedAltitude;
+      elevationPoints.push({ dist: 0, alt: smoothedAltitude, time: now });
+      if (hasGoodAccuracy) {
+        lastElevGpsPoint = { lat, lon, time: now };
+      }
+      renderElevationUI();
+      return;
+    }
+
+    if (hasGoodAccuracy && isMoving) {
+      // Histerezis (en az 3 m eşik) ile sahte rakım gürültüsünü ele
+      if (hysteresisAnchorAlt === null) {
+        hysteresisAnchorAlt = smoothedAltitude;
+      } else {
+        const altDelta = smoothedAltitude - hysteresisAnchorAlt;
+        if (altDelta >= ELEV_HYSTERESIS_M) {
+          totalClimbMeters += altDelta;
+          hysteresisAnchorAlt = smoothedAltitude;
+        } else if (altDelta <= -ELEV_HYSTERESIS_M) {
+          totalDescentMeters += Math.abs(altDelta);
+          hysteresisAnchorAlt = smoothedAltitude;
+        }
+      }
+
+      if (lastElevGpsPoint) {
+        const segmentM = haversineMeters(
+          lastElevGpsPoint.lat,
+          lastElevGpsPoint.lon,
+          lat,
+          lon
+        );
+        const dtSec = Math.max(0.1, (now - lastElevGpsPoint.time) / 1000);
+        const impliedSpeedMs = segmentM / dtSec;
+
+        if (
+          segmentM >= ELEV_MIN_POINT_DIST_M &&
+          impliedSpeedMs <= ELEV_MAX_SEGMENT_SPEED_MS
+        ) {
+          elevationCumDistM += segmentM;
+          lastElevGpsPoint = { lat, lon, time: now };
+          elevationPoints.push({
+            dist: elevationCumDistM,
+            alt: smoothedAltitude,
+            time: now
+          });
+
+          // Son 50–250 m penceresinden yumuşatılmış yol eğimi (%) hesapla
+          let refPt = null;
+          for (let i = elevationPoints.length - 2; i >= 0; i--) {
+            const dDist = elevationCumDistM - elevationPoints[i].dist;
+            if (dDist >= ELEV_GRADE_WINDOW_MIN_M) {
+              if (dDist <= ELEV_GRADE_WINDOW_MAX_M) {
+                refPt = elevationPoints[i];
+              }
+              break;
+            }
+          }
+
+          if (refPt) {
+            const dDist = elevationCumDistM - refPt.dist;
+            const dAlt = smoothedAltitude - refPt.alt;
+            const rawGrade = Math.max(
+              -ELEV_GRADE_CLAMP,
+              Math.min(ELEV_GRADE_CLAMP, (dAlt / dDist) * 100)
+            );
+            smoothedGradePercent =
+              smoothedGradePercent === null
+                ? rawGrade
+                : smoothedGradePercent * 0.65 + rawGrade * 0.35;
+          }
+        }
+      } else {
+        lastElevGpsPoint = { lat, lon, time: now };
+      }
+    } else {
+      // Dururken GPS sapmasını mesafe olarak eklememek için referans noktasını sıfırla
+      lastElevGpsPoint = null;
+    }
+
+    renderElevationUI();
+  }
+
+  function resetElevationProfile() {
+    elevationPoints = [];
+    elevationCumDistM = 0;
+    lastElevGpsPoint = null;
+    smoothedAltitude = null;
+    elevationStartAlt = null;
+    hysteresisAnchorAlt = null;
+    totalClimbMeters = 0;
+    totalDescentMeters = 0;
+    smoothedGradePercent = null;
+    currentSlopeState = 'flat';
+    renderElevationUI();
+  }
+
+  function openElevationModal() {
+    if (!elevModalEl) return;
+    elevModalOpen = true;
+    elevModalEl.hidden = false;
+    requestAnimationFrame(() => {
+      renderElevationUI();
+    });
+  }
+
+  function closeElevationModal() {
+    if (!elevModalEl) return;
+    elevModalOpen = false;
+    elevModalEl.hidden = true;
+  }
+
+  function setupElevationProfile() {
+    if (elevCardEl) {
+      elevCardEl.addEventListener('click', openElevationModal);
+      elevCardEl.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          openElevationModal();
+        }
+      });
+    }
+
+    if (btnCloseElevModal) {
+      btnCloseElevModal.addEventListener('click', closeElevationModal);
+    }
+
+    if (elevModalEl) {
+      elevModalEl.addEventListener('click', (e) => {
+        if (e.target === elevModalEl) {
+          closeElevationModal();
+        }
+      });
+    }
+
+    if (elevModalWrapEl) {
+      elevModalWrapEl.addEventListener('click', closeElevationModal);
+    }
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && elevModalOpen) {
+        closeElevationModal();
+      }
+    });
+
+    window.addEventListener('resize', () => {
+      renderElevationUI();
+    });
+
+    renderElevationUI();
   }
 
   // ===== Dijital Kadran Yayı (SVG Arc Gauge) =====
@@ -751,6 +1240,7 @@
     tripMinAltitude = null;
     tripStartTime = null;
     renderTripMetrics();
+    resetElevationProfile();
 
     // Kısa dokunsal/görsel geri bildirim
     btnResetTrip.classList.add('flash-active');
@@ -814,12 +1304,21 @@
     // Pusula / Yön güncelleme
     updateCompass(heading, speed);
 
-    // Rakım
-    const roundedAltitude = parseRoundedAltitude(altitude);
+    // Rakım (yumuşatılmış rakım filtresi)
+    const roundedAltitude = updateSmoothedAltitude(altitude);
     altitudeValueEl.textContent = formatAltitude(roundedAltitude);
 
     // Yol bilgisayarı (Trip) güncelleme
     updateTripFromPosition(speed, speedKmh, accuracy, roundedAltitude);
+
+    // Canlı tırmanış / iniş profili güncelleme
+    updateElevationProfile(
+      latitude,
+      longitude,
+      lastRawSpeedKmh,
+      accuracy,
+      roundedAltitude
+    );
 
     // GPS Doğruluğu
     if (typeof accuracy === 'number' && Number.isFinite(accuracy)) {
@@ -1066,6 +1565,7 @@
 
     setupThemeSwitcher();
     initSpeedGauge();
+    setupElevationProfile();
     startClockAndTripTicker();
     setupWakeLock();
     setupFullscreen();
