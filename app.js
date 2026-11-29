@@ -16,8 +16,7 @@
     { id: 'green', name: 'Yeşil' }
   ];
   const COMPASS_DIRECTIONS = ['K', 'KD', 'D', 'GD', 'G', 'GB', 'B', 'KB'];
-  const TRIP_MAX_ACCURACY_M = 50; // Yol bilgisayarı mesafe kaydı için en fazla 50 m GPS doğruluğu
-  const TRIP_MAX_SEGMENT_SPEED_MS = 120; // Aşırı GPS sıçramalarını filtrele (~432 km/s)
+  const TRIP_MAX_ACCURACY_M = 50; // Yol bilgisayarı hız/süre kaydı için en fazla 50 m GPS doğruluğu
   const GEOCODE_INTERVAL_MS = 30000; // 30 saniyede bir güncelleme
   const GEOCODE_DISTANCE_M = 500; // 500 metre hareket edildiğinde güncelleme
   const WEATHER_INTERVAL_MS = 10 * 60 * 1000; // 10 dakikada bir güncelleme
@@ -37,9 +36,9 @@
   const weatherCardEl = document.getElementById('weather-card');
   const weatherSvgEl = document.getElementById('weather-svg');
   const weatherTempEl = document.getElementById('weather-temp');
-  const tripDistanceEl = document.getElementById('trip-distance');
   const tripMaxSpeedEl = document.getElementById('trip-max-speed');
-  const tripAvgSpeedEl = document.getElementById('trip-avg-speed');
+  const tripMaxAltitudeEl = document.getElementById('trip-max-altitude');
+  const tripMinAltitudeEl = document.getElementById('trip-min-altitude');
   const tripDurationEl = document.getElementById('trip-duration');
   const gpsDotEl = document.getElementById('gps-dot');
   const gpsAccuracyEl = document.getElementById('gps-accuracy');
@@ -73,10 +72,10 @@
   let isFetchingWeather = false;
 
   // Yol bilgisayarı (Trip) ve pusula durumu
-  let tripDistanceMeters = 0;
   let tripMaxSpeedKmh = 0;
+  let tripMaxAltitude = null;
+  let tripMinAltitude = null;
   let tripStartTime = null;
-  let lastTripPoint = null;
   let lastValidHeading = null;
   let compassRotationDeg = null;
   let lastRawSpeedKmh = 0;
@@ -120,17 +119,25 @@
     return Math.round(kmh);
   }
 
-  function formatAltitude(rawAltitude) {
+  function parseRoundedAltitude(rawAltitude) {
     if (
       rawAltitude === null ||
       rawAltitude === undefined ||
       typeof rawAltitude !== 'number' ||
       !Number.isFinite(rawAltitude)
     ) {
+      return null;
+    }
+
+    return Math.round(rawAltitude);
+  }
+
+  function formatAltitude(roundedAltitude) {
+    if (roundedAltitude === null) {
       return '-- m';
     }
 
-    return `${Math.round(rawAltitude)} m`;
+    return `${roundedAltitude} m`;
   }
 
   function haversineMeters(lat1, lon1, lat2, lon2) {
@@ -692,28 +699,22 @@
   }
 
   function renderTripMetrics() {
-    const distanceKm = tripDistanceMeters / 1000;
-    tripDistanceEl.textContent = distanceKm.toFixed(1);
     tripMaxSpeedEl.textContent = String(tripMaxSpeedKmh);
+    tripMaxAltitudeEl.textContent =
+      tripMaxAltitude !== null ? String(tripMaxAltitude) : '--';
+    tripMinAltitudeEl.textContent =
+      tripMinAltitude !== null ? String(tripMinAltitude) : '--';
 
     if (tripStartTime === null) {
-      tripAvgSpeedEl.textContent = '0';
       tripDurationEl.textContent = '00:00';
       return;
     }
 
     const elapsedSec = Math.max(0, (Date.now() - tripStartTime) / 1000);
     tripDurationEl.textContent = formatTripDuration(elapsedSec);
-
-    if (elapsedSec >= 1 && tripDistanceMeters > 0) {
-      const avgKmh = Math.round((tripDistanceMeters / 1000) / (elapsedSec / 3600));
-      tripAvgSpeedEl.textContent = String(avgKmh);
-    } else {
-      tripAvgSpeedEl.textContent = '0';
-    }
   }
 
-  function updateTripFromPosition(lat, lon, rawSpeedMs, speedKmh, accuracy) {
+  function updateTripFromPosition(rawSpeedMs, speedKmh, accuracy, roundedAltitude) {
     const rawSpeedKmh =
       typeof rawSpeedMs === 'number' && Number.isFinite(rawSpeedMs) && rawSpeedMs >= 0
         ? rawSpeedMs * 3.6
@@ -723,46 +724,34 @@
       Number.isFinite(accuracy) &&
       accuracy < TRIP_MAX_ACCURACY_M;
     const isMoving = rawSpeedKmh > SPEED_MIN_KMH;
-    const now = Date.now();
 
     if (hasGoodAccuracy && isMoving) {
       if (tripStartTime === null) {
-        tripStartTime = now;
+        tripStartTime = Date.now();
       }
 
       if (speedKmh > tripMaxSpeedKmh) {
         tripMaxSpeedKmh = speedKmh;
       }
+    }
 
-      if (lastTripPoint) {
-        const segmentMeters = haversineMeters(
-          lastTripPoint.lat,
-          lastTripPoint.lon,
-          lat,
-          lon
-        );
-        const dtSec = Math.max(0.1, (now - lastTripPoint.time) / 1000);
-        const impliedSpeedMs = segmentMeters / dtSec;
-
-        if (segmentMeters > 0 && impliedSpeedMs <= TRIP_MAX_SEGMENT_SPEED_MS) {
-          tripDistanceMeters += segmentMeters;
-        }
+    if (roundedAltitude !== null) {
+      if (tripMaxAltitude === null || roundedAltitude > tripMaxAltitude) {
+        tripMaxAltitude = roundedAltitude;
       }
-
-      lastTripPoint = { lat, lon, time: now };
-    } else {
-      // Dururken veya GPS doğruluğu zayıfken sahte mesafe birikmesini engelle
-      lastTripPoint = null;
+      if (tripMinAltitude === null || roundedAltitude < tripMinAltitude) {
+        tripMinAltitude = roundedAltitude;
+      }
     }
 
     renderTripMetrics();
   }
 
   function resetTrip() {
-    tripDistanceMeters = 0;
     tripMaxSpeedKmh = 0;
+    tripMaxAltitude = null;
+    tripMinAltitude = null;
     tripStartTime = null;
-    lastTripPoint = null;
     renderTripMetrics();
 
     // Kısa dokunsal/görsel geri bildirim
@@ -827,11 +816,12 @@
     // Pusula / Yön güncelleme
     updateCompass(heading, speed);
 
-    // Yol bilgisayarı (Trip) güncelleme
-    updateTripFromPosition(latitude, longitude, speed, speedKmh, accuracy);
-
     // Rakım
-    altitudeValueEl.textContent = formatAltitude(altitude);
+    const roundedAltitude = parseRoundedAltitude(altitude);
+    altitudeValueEl.textContent = formatAltitude(roundedAltitude);
+
+    // Yol bilgisayarı (Trip) güncelleme
+    updateTripFromPosition(speed, speedKmh, accuracy, roundedAltitude);
 
     // GPS Doğruluğu
     if (typeof accuracy === 'number' && Number.isFinite(accuracy)) {
