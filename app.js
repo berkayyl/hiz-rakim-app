@@ -94,6 +94,7 @@
   const wpPrecipEl = document.getElementById('wp-precip');
   const wpSunEl = document.getElementById('wp-sun');
   const wpHourlyStripEl = document.getElementById('wp-hourly-strip');
+  const wpDailyListEl = document.getElementById('weather-daily-list');
 
   // ===== Uygulama Durumu =====
   let watchId = null;
@@ -397,9 +398,22 @@
     return { key: 'cloudy', label: 'Hava Durumu' };
   }
 
+  const TR_SHORT_DAYS = ['Paz', 'Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt'];
+
   function extractIsoTimeHHMM(isoStr) {
     if (typeof isoStr !== 'string' || isoStr.length < 16) return '--:--';
     return isoStr.slice(11, 16);
+  }
+
+  function formatTurkishDayLabel(isoDateStr, index) {
+    if (index === 0) return 'Bugün';
+    if (typeof isoDateStr !== 'string') return '--';
+    const parts = isoDateStr.slice(0, 10).split('-').map(Number);
+    if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n))) {
+      return '--';
+    }
+    const dt = new Date(parts[0], parts[1] - 1, parts[2]);
+    return TR_SHORT_DAYS[dt.getDay()] || '--';
   }
 
   function parseOpenMeteoResponse(data) {
@@ -456,14 +470,38 @@
 
     const currentPrecipVal = hourlyPrecips[startIdx];
     const daily = data?.daily || {};
+    const dailyTimes = Array.isArray(daily.time) ? daily.time : [];
+    const dailyCodes = Array.isArray(daily.weather_code) ? daily.weather_code : [];
     const maxArr = Array.isArray(daily.temperature_2m_max)
       ? daily.temperature_2m_max
       : [];
     const minArr = Array.isArray(daily.temperature_2m_min)
       ? daily.temperature_2m_min
       : [];
+    const dailyPrecipMax = Array.isArray(daily.precipitation_probability_max)
+      ? daily.precipitation_probability_max
+      : [];
     const sunriseArr = Array.isArray(daily.sunrise) ? daily.sunrise : [];
     const sunsetArr = Array.isArray(daily.sunset) ? daily.sunset : [];
+
+    const next7Days = [];
+    const dayCount = Math.min(7, dailyTimes.length);
+    for (let i = 0; i < dayCount; i++) {
+      const dMin = minArr[i];
+      const dMax = maxArr[i];
+      const dPrecip = dailyPrecipMax[i];
+      next7Days.push({
+        label: formatTurkishDayLabel(dailyTimes[i], i),
+        isToday: i === 0,
+        code: dailyCodes[i],
+        min: typeof dMin === 'number' && Number.isFinite(dMin) ? Math.round(dMin) : null,
+        max: typeof dMax === 'number' && Number.isFinite(dMax) ? Math.round(dMax) : null,
+        precip:
+          typeof dPrecip === 'number' && Number.isFinite(dPrecip)
+            ? Math.round(dPrecip)
+            : null
+      });
+    }
 
     const nowDate = new Date();
     const updatedLabel = `${String(nowDate.getHours()).padStart(2, '0')}:${String(
@@ -508,6 +546,7 @@
       sunrise: extractIsoTimeHHMM(sunriseArr[0]),
       sunset: extractIsoTimeHHMM(sunsetArr[0]),
       hourly: next12Hours,
+      daily: next7Days,
       updatedAt: updatedLabel
     };
   }
@@ -558,6 +597,10 @@
       if (wpHourlyStripEl) {
         wpHourlyStripEl.innerHTML =
           '<div class="wp-hourly-empty">Saatlik tahmin verisi bekleniyor...</div>';
+      }
+      if (wpDailyListEl) {
+        wpDailyListEl.innerHTML =
+          '<div class="wp-daily-empty">7 günlük tahmin verisi bekleniyor...</div>';
       }
       return;
     }
@@ -630,6 +673,65 @@
           '<div class="wp-hourly-empty">Saatlik tahmin verisi alınamadı.</div>';
       }
     }
+
+    if (wpDailyListEl) {
+      if (Array.isArray(weather.daily) && weather.daily.length > 0) {
+        let weekMin = Infinity;
+        let weekMax = -Infinity;
+        for (const day of weather.daily) {
+          if (day.min !== null && day.min < weekMin) weekMin = day.min;
+          if (day.max !== null && day.max > weekMax) weekMax = day.max;
+        }
+        const hasValidRange = Number.isFinite(weekMin) && Number.isFinite(weekMax);
+        const span = hasValidRange ? Math.max(1, weekMax - weekMin) : 1;
+
+        wpDailyListEl.innerHTML = weather.daily
+          .map((day) => {
+            const mapped = mapWeatherCode(day.code);
+            const svgInner =
+              WEATHER_SVG_PATHS[mapped.key] || WEATHER_SVG_PATHS.cloudy;
+            const todayClass = day.isToday ? ' is-today' : '';
+            const precipMarkup =
+              day.precip !== null && day.precip >= 10
+                ? `<span class="wp-day-precip">%${day.precip}</span>`
+                : '';
+            const minLabel = day.min !== null ? `${day.min}°` : '--°';
+            const maxLabel = day.max !== null ? `${day.max}°` : '--°';
+
+            let leftPct = 0;
+            let widthPct = 0;
+            if (hasValidRange && day.min !== null && day.max !== null) {
+              leftPct = ((day.min - weekMin) / span) * 100;
+              const rawWidth = ((day.max - day.min) / span) * 100;
+              widthPct = Math.max(8, Math.min(100 - leftPct, rawWidth));
+              if (leftPct + widthPct > 100) {
+                leftPct = Math.max(0, 100 - widthPct);
+              }
+            }
+
+            return (
+              `<div class="wp-day-row${todayClass}">` +
+                `<span class="wp-day-name">${day.label}</span>` +
+                `<div class="wp-day-cond">` +
+                  `<svg class="icon-outline wp-day-icon" viewBox="0 0 24 24" aria-hidden="true">${svgInner}</svg>` +
+                  precipMarkup +
+                `</div>` +
+                `<div class="wp-day-range">` +
+                  `<span class="wp-day-min">${minLabel}</span>` +
+                  `<div class="wp-temp-bar-track">` +
+                    `<div class="wp-temp-bar-fill" style="left:${leftPct.toFixed(1)}%;width:${widthPct.toFixed(1)}%;"></div>` +
+                  `</div>` +
+                  `<span class="wp-day-max">${maxLabel}</span>` +
+                `</div>` +
+              `</div>`
+            );
+          })
+          .join('');
+      } else {
+        wpDailyListEl.innerHTML =
+          '<div class="wp-daily-empty">7 günlük tahmin verisi alınamadı.</div>';
+      }
+    }
   }
 
   function renderWeather(weather) {
@@ -689,9 +791,9 @@
         `&longitude=${encodeURIComponent(lon)}` +
         `&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m,wind_direction_10m` +
         `&hourly=temperature_2m,precipitation_probability,weather_code` +
-        `&daily=temperature_2m_max,temperature_2m_min,sunrise,sunset` +
+        `&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset` +
         `&timezone=auto` +
-        `&forecast_days=2`;
+        `&forecast_days=7`;
 
       const data = await fetchJsonWithTimeout(url);
       const parsed = parseOpenMeteoResponse(data);

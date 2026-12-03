@@ -1132,7 +1132,7 @@ body {
   overflow-y: auto;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
-  padding-bottom: 8px;
+  padding-bottom: max(20px, env(safe-area-inset-bottom));
 }
 
 .wp-notice {
@@ -1349,6 +1349,121 @@ body {
 
 .wp-hour-precip.is-likely {
   color: var(--accent);
+}
+
+/* ===== 7 Günlük Hava Tahmini ===== */
+.wp-daily-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.wp-daily-list {
+  display: flex;
+  flex-direction: column;
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 4px 14px;
+}
+
+.wp-daily-empty {
+  padding: 16px 4px;
+  text-align: center;
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+}
+
+.wp-day-row {
+  display: grid;
+  grid-template-columns: 48px 66px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  padding: 11px 0;
+}
+
+.wp-day-row + .wp-day-row {
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.wp-day-name {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.wp-day-row.is-today .wp-day-name {
+  color: var(--text-primary);
+  font-weight: 700;
+}
+
+.wp-day-cond {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.wp-day-icon {
+  width: 20px;
+  height: 20px;
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.wp-day-precip {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+  white-space: nowrap;
+}
+
+.wp-day-range {
+  display: grid;
+  grid-template-columns: 3.1ch minmax(0, 1fr) 3.1ch;
+  align-items: center;
+  gap: 8px;
+}
+
+.wp-day-min,
+.wp-day-max {
+  font-size: 0.88rem;
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.wp-day-min {
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.wp-day-max {
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.wp-temp-bar-track {
+  position: relative;
+  width: 100%;
+  height: 5px;
+  border-radius: 999px;
+  background-color: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+
+.wp-temp-bar-fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 999px;
+  background-color: var(--accent);
+  box-shadow: 0 0 6px var(--accent-glow);
+  transition: background-color 0.25s ease, box-shadow 0.25s ease;
 }
 
 /* ===== Yatay (Landscape) Ekran Yerleşimi ===== */
