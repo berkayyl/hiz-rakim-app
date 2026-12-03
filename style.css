@@ -294,6 +294,91 @@ body {
   white-space: nowrap;
 }
 
+/* ===== Gizli Buzlanma & Geçit Uyarısı Rozeti ===== */
+.ice-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  align-self: center;
+  max-width: 100%;
+  min-height: 30px;
+  padding: 5px 12px;
+  background-color: #050910;
+  border: 1px solid rgba(56, 189, 248, 0.48);
+  border-radius: var(--radius-pill);
+  color: #e0f2fe;
+  font-family: inherit;
+  cursor: pointer;
+  flex-shrink: 0;
+  box-shadow: 0 0 10px rgba(56, 189, 248, 0.16);
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.12s ease;
+}
+
+.ice-badge[hidden] {
+  display: none;
+}
+
+.ice-badge:active {
+  transform: scale(0.97);
+}
+
+.ice-icon {
+  width: 15px;
+  height: 15px;
+  color: #38bdf8;
+  flex-shrink: 0;
+}
+
+.ice-text {
+  font-size: clamp(0.66rem, 2.5vw, 0.78rem);
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ice-temp {
+  font-size: clamp(0.72rem, 2.7vw, 0.84rem);
+  font-weight: 800;
+  color: #38bdf8;
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+  white-space: nowrap;
+  padding-left: 6px;
+  border-left: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.ice-badge[data-level="caution"] {
+  border-color: rgba(245, 158, 11, 0.55);
+  box-shadow: 0 0 10px rgba(56, 189, 248, 0.15), inset 0 0 0 1px rgba(56, 189, 248, 0.14);
+}
+
+.ice-badge[data-level="caution"] .ice-text {
+  color: #fef3c7;
+}
+
+.ice-badge[data-level="caution"] .ice-icon,
+.ice-badge[data-level="caution"] .ice-temp {
+  color: #38bdf8;
+}
+
+.ice-badge[data-level="critical"] {
+  background-color: #060d18;
+  border-color: rgba(186, 230, 253, 0.88);
+  box-shadow: 0 0 14px rgba(56, 189, 248, 0.34);
+}
+
+.ice-badge[data-level="critical"] .ice-text {
+  color: #f0f9ff;
+}
+
+.ice-badge[data-level="critical"] .ice-icon,
+.ice-badge[data-level="critical"] .ice-temp {
+  color: #bae6fd;
+}
+
 /* ===== Ana Hız Göstergesi ve SVG Kadran Yayı ===== */
 .speed-section {
   flex: 1;
@@ -1664,16 +1749,33 @@ body {
   .dashboard {
     display: grid;
     grid-template-columns: 1.15fr 1fr;
-    grid-template-rows: auto auto auto auto;
+    grid-template-rows: auto auto auto auto auto;
     grid-template-areas:
       "speed top"
+      "speed ice"
       "speed elevation"
       "speed metrics"
       "speed trip";
     align-content: center;
     align-items: center;
     column-gap: 16px;
-    row-gap: 6px;
+    row-gap: 5px;
+  }
+
+  .ice-badge {
+    grid-area: ice;
+    justify-self: stretch;
+    min-height: 26px;
+    padding: 3px 10px;
+    gap: 6px;
+  }
+
+  .ice-text {
+    font-size: clamp(0.6rem, 2.4vh, 0.72rem);
+  }
+
+  .ice-temp {
+    font-size: clamp(0.66rem, 2.6vh, 0.78rem);
   }
 
   .speed-section {
@@ -1844,7 +1946,7 @@ body {
 
   .perf-card {
     grid-column: 2;
-    grid-row: 2 / 5;
+    grid-row: 3 / 6;
     max-width: none;
     margin: 0;
     padding: 10px 14px;

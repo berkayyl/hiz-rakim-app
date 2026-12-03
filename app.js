@@ -28,6 +28,10 @@
   const GEOCODE_DISTANCE_M = 500; // 500 metre hareket edildiğinde güncelleme
   const WEATHER_INTERVAL_MS = 10 * 60 * 1000; // 10 dakikada bir güncelleme
   const WEATHER_DISTANCE_M = 5000; // 5 km hareket edildiğinde güncelleme
+  const ICE_LAPSE_RATE_PER_100M = 0.65; // Her +100 m tırmanışta 0.65°C düşüş
+  const ICE_CAUTION_MAX_C = 3.5; // <= 3.5°C dikkat seviyesi
+  const ICE_CRITICAL_MAX_C = 0.5; // <= 0.5°C kritik don tehlikesi
+  const ICE_PASS_CLIMB_M = 150; // 150 m üzeri tırmanışta geçit uyarısı
   const API_TIMEOUT_MS = 8000;
 
   // ===== DOM Referansları =====
@@ -51,6 +55,9 @@
   const gpsAccuracyEl = document.getElementById('gps-accuracy');
   const locationTextEl = document.getElementById('location-text');
   const offlineBadgeEl = document.getElementById('offline-badge');
+  const iceWarningBadgeEl = document.getElementById('ice-warning-badge');
+  const iceWarningTextEl = document.getElementById('ice-warning-text');
+  const iceWarningTempEl = document.getElementById('ice-warning-temp');
   const statusBannerEl = document.getElementById('status-banner');
   const statusBannerTextEl = document.getElementById('status-banner-text');
   const btnRetryGps = document.getElementById('btn-retry-gps');
@@ -117,6 +124,7 @@
   let lastWeatherCoords = null;
   let lastWeatherTime = 0;
   let lastKnownWeather = null;
+  let weatherBaseAltitude = null;
   let isFetchingWeather = false;
   let weatherPageOpen = false;
   let weatherHistoryPushed = false;
@@ -560,10 +568,67 @@
           : null,
       sunrise: extractIsoTimeHHMM(sunriseArr[0]),
       sunset: extractIsoTimeHHMM(sunsetArr[0]),
+      elevation:
+        typeof data?.elevation === 'number' && Number.isFinite(data.elevation)
+          ? data.elevation
+          : null,
       hourly: next12Hours,
       daily: next7Days,
       updatedAt: updatedLabel
     };
+  }
+
+  function updateIceWarning() {
+    if (!iceWarningBadgeEl) return;
+
+    if (
+      !lastKnownWeather ||
+      typeof lastKnownWeather.temp !== 'number' ||
+      !Number.isFinite(lastKnownWeather.temp)
+    ) {
+      iceWarningBadgeEl.hidden = true;
+      return;
+    }
+
+    let climbDelta = 0;
+    if (
+      smoothedAltitude !== null &&
+      Number.isFinite(smoothedAltitude) &&
+      weatherBaseAltitude !== null &&
+      Number.isFinite(weatherBaseAltitude)
+    ) {
+      climbDelta = Math.max(0, smoothedAltitude - weatherBaseAltitude);
+    }
+
+    const effectiveTemp =
+      lastKnownWeather.temp - (climbDelta / 100) * ICE_LAPSE_RATE_PER_100M;
+
+    if (effectiveTemp > ICE_CAUTION_MAX_C) {
+      iceWarningBadgeEl.hidden = true;
+      return;
+    }
+
+    const roundedTemp = Math.round(effectiveTemp) || 0;
+    if (iceWarningTempEl) {
+      iceWarningTempEl.textContent = `${roundedTemp}°C`;
+    }
+
+    if (effectiveTemp <= ICE_CRITICAL_MAX_C) {
+      iceWarningBadgeEl.dataset.level = 'critical';
+      if (iceWarningTextEl) {
+        iceWarningTextEl.textContent = 'DON & BUZLANMA TEHLİKESİ';
+      }
+    } else {
+      iceWarningBadgeEl.dataset.level = 'caution';
+      if (iceWarningTextEl) {
+        iceWarningTextEl.textContent =
+          climbDelta > ICE_PASS_CLIMB_M
+            ? 'GEÇİTTE BUZLANMA RİSKİ'
+            : 'GİZLİ BUZLANMA RİSKİ';
+      }
+    }
+
+    iceWarningBadgeEl.hidden = false;
   }
 
   function renderWeatherPage() {
@@ -816,7 +881,14 @@
       if (parsed) {
         lastKnownWeather = parsed;
         lastWeatherCoords = { lat, lon };
+        // Referans rakım: varsa güncel GPS rakımı, yoksa Open-Meteo elevation değeri
+        if (smoothedAltitude !== null && Number.isFinite(smoothedAltitude)) {
+          weatherBaseAltitude = smoothedAltitude;
+        } else if (parsed.elevation !== null) {
+          weatherBaseAltitude = parsed.elevation;
+        }
         renderWeather(lastKnownWeather);
+        updateIceWarning();
       }
     } catch (_) {
       // Hata veya internet kesintisinde son bilinen hava durumunu koru
@@ -884,6 +956,10 @@
           openWeatherPage();
         }
       });
+    }
+
+    if (iceWarningBadgeEl) {
+      iceWarningBadgeEl.addEventListener('click', openWeatherPage);
     }
 
     if (btnWeatherBack) {
@@ -2115,6 +2191,9 @@
       accuracy,
       roundedAltitude
     );
+
+    // Gizli buzlanma & geçit uyarısı güncelleme
+    updateIceWarning();
 
     // GPS Doğruluğu
     if (typeof accuracy === 'number' && Number.isFinite(accuracy)) {
