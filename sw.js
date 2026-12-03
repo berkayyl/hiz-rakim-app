@@ -1,10 +1,10 @@
-const CACHE_NAME = 'telemetrix-v24';
+const CACHE_NAME = 'telemetrix-v25';
 
 const APP_SHELL_ASSETS = [
   './',
   './index.html',
-  './style.css?v=24',
-  './app.js?v=24',
+  './style.css?v=25',
+  './app.js?v=25',
   './manifest.json',
   './icon.svg',
   './icon-192.png',
@@ -38,20 +38,14 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   const { request } = event;
-
-  if (request.method !== 'GET') return;
-
   const url = new URL(request.url);
 
-  // Dış API, dinamik OpenStreetMap harita karoları, Nominatim ve OSRM isteklerini önbelleğe alma
-  if (
-    url.origin !== self.location.origin ||
-    url.hostname === 'api.open-meteo.com' ||
-    url.hostname.endsWith('openstreetmap.org') ||
-    url.hostname === 'router.project-osrm.org'
-  ) {
+  // Harita karoları, Photon, Nominatim, OSRM ve diğer tüm dış isteklerde SW müdahale etmez
+  if (url.origin !== self.location.origin) {
     return;
   }
+
+  if (request.method !== 'GET') return;
 
   // HTML gezinti isteklerinde önce ağdan taze sürümü al, çevrimdışıysa önbelleğe dön
   if (request.mode === 'navigate') {

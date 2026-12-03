@@ -14,7 +14,7 @@
   const NAV_STEP_ARRIVE_M = 35; // Manevra geçiş mesafesi
   const NAV_OFF_ROUTE_M = 60; // Rotadan sapma eşiği
   const NAV_REROUTE_COOLDOWN_MS = 10000; // Yeniden rotalama bekleme süresi (10 sn)
-  const NAV_SEARCH_DEBOUNCE_MS = 450; // Nominatim arama gecikmesi
+  const NAV_SEARCH_DEBOUNCE_MS = 350; // Yer arama gecikmesi (350 ms)
   const SESSION_MIN_POINT_DIST_M = 8; // Oturum GPS izi için en az 8 m hareket
   const SESSION_CLIMB_HYSTERESIS_M = 3; // Oturum toplam tırmanış gürültü eşiği
   const SAVED_TRIP_MAX_POINTS = 1800; // localStorage güvenliği için nokta limiti
@@ -3312,12 +3312,108 @@
     }
   }
 
-  async function searchNominatimPlaces(query) {
+  function parsePhotonResults(data) {
+    const features = Array.isArray(data?.features) ? data.features : [];
+    const results = [];
+
+    for (const feat of features) {
+      const coords = feat?.geometry?.coordinates;
+      const props = feat?.properties || {};
+      if (!Array.isArray(coords) || coords.length < 2) continue;
+
+      const lon = Number(coords[0]);
+      const lat = Number(coords[1]);
+      if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+
+      const streetLine = [props.street, props.housenumber]
+        .filter(Boolean)
+        .join(' ')
+        .trim();
+      const title = (
+        props.name ||
+        streetLine ||
+        props.district ||
+        props.city ||
+        props.county ||
+        props.state ||
+        ''
+      ).trim();
+      if (!title) continue;
+
+      const subParts = [];
+      const seen = new Set([title.toLocaleLowerCase('tr-TR')]);
+      const candidates = [
+        props.name ? streetLine : '',
+        props.district || props.locality || '',
+        props.county || '',
+        props.city || '',
+        props.state || '',
+        props.country || ''
+      ];
+
+      for (const raw of candidates) {
+        const clean = typeof raw === 'string' ? raw.trim() : '';
+        if (!clean) continue;
+        const key = clean.toLocaleLowerCase('tr-TR');
+        if (seen.has(key)) continue;
+        seen.add(key);
+        subParts.push(clean);
+        if (subParts.length >= 3) break;
+      }
+
+      results.push({
+        lat,
+        lon,
+        title,
+        sub: subParts.join(', ')
+      });
+    }
+
+    return results;
+  }
+
+  function parseNominatimResults(items) {
+    if (!Array.isArray(items)) return [];
+    const results = [];
+
+    for (const item of items) {
+      const lat = Number.parseFloat(item?.lat);
+      const lon = Number.parseFloat(item?.lon);
+      if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+
+      const full = typeof item.display_name === 'string' ? item.display_name : '';
+      const parts = full
+        .split(',')
+        .map((p) => p.trim())
+        .filter(Boolean);
+      const title = (item.name || parts[0] || '').trim();
+      if (!title) continue;
+
+      const sub = parts
+        .filter(
+          (p) => p.toLocaleLowerCase('tr-TR') !== title.toLocaleLowerCase('tr-TR')
+        )
+        .slice(0, 3)
+        .join(', ');
+
+      results.push({ lat, lon, title, sub });
+    }
+
+    return results;
+  }
+
+  async function searchPlaces(query) {
     if (!navSearchResultsEl) return;
+
+    const cleanQuery = typeof query === 'string' ? query.trim() : '';
+    if (cleanQuery.length < 2) {
+      hideNavSearchResults();
+      return;
+    }
 
     if (!navigator.onLine) {
       navSearchResultsEl.innerHTML =
-        '<div class="np-result-empty">Çevrimdışı modda adres araması yapılamıyor.</div>';
+        '<div class="np-result-empty">Arama servisine ulaşılamadı</div>';
       navSearchResultsEl.hidden = false;
       return;
     }
@@ -3325,52 +3421,85 @@
     if (navSearchAbortController) {
       navSearchAbortController.abort();
     }
-    navSearchAbortController = new AbortController();
+    const controller = new AbortController();
+    navSearchAbortController = controller;
 
     navSearchResultsEl.innerHTML =
       '<div class="np-result-empty">Aranıyor...</div>';
     navSearchResultsEl.hidden = false;
 
+    let results = [];
+    let photonFailed = false;
+    let nominatimFailed = false;
+
+    // 1. Birincil arama motoru: Photon (Komoot) API
     try {
-      const url =
-        `https://nominatim.openstreetmap.org/search` +
-        `?format=json&accept-language=tr&limit=5&q=${encodeURIComponent(query)}`;
-
-      const resp = await fetch(url, {
-        signal: navSearchAbortController.signal,
-        headers: { Accept: 'application/json' }
-      });
-      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-      const items = await resp.json();
-
-      if (!Array.isArray(items) || items.length === 0) {
-        navSearchResultsEl.innerHTML =
-          '<div class="np-result-empty">Sonuç bulunamadı.</div>';
-        navSearchResultsEl.hidden = false;
-        return;
+      let photonUrl =
+        `https://photon.komoot.io/api/?q=${encodeURIComponent(cleanQuery)}&limit=6`;
+      if (
+        lastCoords &&
+        Number.isFinite(lastCoords.lat) &&
+        Number.isFinite(lastCoords.lon)
+      ) {
+        photonUrl +=
+          `&lat=${encodeURIComponent(lastCoords.lat)}` +
+          `&lon=${encodeURIComponent(lastCoords.lon)}`;
       }
 
-      navSearchResultsEl.innerHTML = items
-        .map((item) => {
-          const full = item.display_name || '';
-          const parts = full.split(',');
-          const title = (parts[0] || full).trim();
-          const sub = parts.slice(1, 4).join(',').trim();
-          return (
-            `<button type="button" class="np-result-item" data-lat="${escapeHtml(item.lat)}" data-lon="${escapeHtml(item.lon)}" data-name="${escapeHtml(title)}">` +
-              `<span class="np-result-title">${escapeHtml(title)}</span>` +
-              `<span class="np-result-sub">${escapeHtml(sub)}</span>` +
-            `</button>`
-          );
-        })
-        .join('');
-      navSearchResultsEl.hidden = false;
+      const photonResp = await fetch(photonUrl, {
+        signal: controller.signal,
+        headers: { Accept: 'application/json' }
+      });
+      if (!photonResp.ok) throw new Error(`HTTP ${photonResp.status}`);
+      const photonData = await photonResp.json();
+      results = parsePhotonResults(photonData);
     } catch (err) {
       if (err && err.name === 'AbortError') return;
-      navSearchResultsEl.innerHTML =
-        '<div class="np-result-empty">Arama servisine ulaşılamadı.</div>';
-      navSearchResultsEl.hidden = false;
+      photonFailed = true;
     }
+
+    // 2. Yedek arama motoru: Photon başarısızsa veya boş döndüyse Nominatim
+    if (results.length === 0) {
+      try {
+        const nomUrl =
+          `https://nominatim.openstreetmap.org/search` +
+          `?format=jsonv2&accept-language=tr&limit=6&q=${encodeURIComponent(cleanQuery)}`;
+
+        const nomResp = await fetch(nomUrl, {
+          signal: controller.signal,
+          headers: { Accept: 'application/json' }
+        });
+        if (!nomResp.ok) throw new Error(`HTTP ${nomResp.status}`);
+        const nomData = await nomResp.json();
+        results = parseNominatimResults(nomData);
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
+        nominatimFailed = true;
+      }
+    }
+
+    if (navSearchAbortController !== controller) return;
+
+    if (results.length === 0) {
+      const msg =
+        photonFailed && nominatimFailed
+          ? 'Arama servisine ulaşılamadı'
+          : 'Sonuç bulunamadı';
+      navSearchResultsEl.innerHTML = `<div class="np-result-empty">${msg}</div>`;
+      navSearchResultsEl.hidden = false;
+      return;
+    }
+
+    navSearchResultsEl.innerHTML = results
+      .map(
+        (item) =>
+          `<button type="button" class="np-result-item" data-lat="${item.lat}" data-lon="${item.lon}" data-name="${escapeHtml(item.title)}">` +
+            `<span class="np-result-title">${escapeHtml(item.title)}</span>` +
+            `<span class="np-result-sub">${escapeHtml(item.sub)}</span>` +
+          `</button>`
+      )
+      .join('');
+    navSearchResultsEl.hidden = false;
   }
 
   function openNavPage() {
@@ -3475,17 +3604,39 @@
     }
 
     if (navDestInputEl) {
+      const triggerImmediateSearch = () => {
+        if (navSearchDebounceTimer) clearTimeout(navSearchDebounceTimer);
+        const q = navDestInputEl.value.trim();
+        if (btnNavClearSearch) btnNavClearSearch.hidden = q.length === 0;
+        if (q.length < 2) {
+          hideNavSearchResults();
+          return;
+        }
+        searchPlaces(q);
+      };
+
       navDestInputEl.addEventListener('input', () => {
         const q = navDestInputEl.value.trim();
         if (btnNavClearSearch) btnNavClearSearch.hidden = q.length === 0;
         if (navSearchDebounceTimer) clearTimeout(navSearchDebounceTimer);
-        if (q.length < 3) {
+        if (q.length < 2) {
           hideNavSearchResults();
           return;
         }
         navSearchDebounceTimer = setTimeout(() => {
-          searchNominatimPlaces(q);
+          searchPlaces(q);
         }, NAV_SEARCH_DEBOUNCE_MS);
+      });
+
+      navDestInputEl.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          triggerImmediateSearch();
+        }
+      });
+
+      navDestInputEl.addEventListener('search', () => {
+        triggerImmediateSearch();
       });
     }
 
