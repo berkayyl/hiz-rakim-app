@@ -471,9 +471,22 @@ body {
   stroke-dasharray: 3 4;
 }
 
+.elev-start-ref {
+  stroke: rgba(255, 255, 255, 0.18);
+  stroke-width: 1;
+  stroke-dasharray: 4 4;
+}
+
 .elev-grid-label {
   fill: var(--text-muted);
   font-size: 10px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.elev-axis-time {
+  fill: var(--text-muted);
+  font-size: 10.5px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
@@ -597,12 +610,42 @@ body {
 }
 
 .elev-modal-chart-wrap {
+  position: relative;
   width: 100%;
   height: clamp(145px, 28vh, 210px);
   background-color: #000000;
   border: 1px solid var(--border);
   border-radius: 14px;
   padding: 10px 10px 8px;
+  cursor: pointer;
+  transition: border-color 0.2s ease, transform 0.12s ease;
+}
+
+.elev-modal-chart-wrap:active {
+  transform: scale(0.99);
+  border-color: var(--accent-border);
+}
+
+.elev-expand-hint {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background-color: rgba(15, 18, 23, 0.85);
+  border: 1px solid var(--border);
+  color: var(--accent);
+  pointer-events: none;
+}
+
+.elev-expand-hint .icon {
+  width: 15px;
+  height: 15px;
 }
 
 .elev-modal-stats {
@@ -1466,6 +1509,150 @@ body {
   transition: background-color 0.25s ease, box-shadow 0.25s ease;
 }
 
+/* ===== Tam Ekran Arazi Grafiği Sayfası (3. Kademe) ===== */
+.elev-fs-page {
+  position: fixed;
+  inset: 0;
+  z-index: 130;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100vh;
+  height: 100dvh;
+  background-color: var(--bg);
+  padding-top: max(14px, calc(env(safe-area-inset-top) + 8px));
+  padding-right: max(16px, env(safe-area-inset-right));
+  padding-bottom: max(14px, env(safe-area-inset-bottom));
+  padding-left: max(16px, env(safe-area-inset-left));
+  gap: 10px;
+  opacity: 0;
+  transform: translateY(18px);
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.22s ease, transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.22s ease;
+}
+
+.elev-fs-page.is-open {
+  opacity: 1;
+  transform: translateY(0);
+  visibility: visible;
+  pointer-events: auto;
+}
+
+.efs-header {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  flex-shrink: 0;
+}
+
+.efs-title {
+  text-align: center;
+  font-size: clamp(0.95rem, 3.6vw, 1.12rem);
+  font-weight: 700;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.efs-net-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  padding: 6px 12px;
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  flex-shrink: 0;
+}
+
+.efs-scrub-bar {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  width: 100%;
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 9px 10px;
+  flex-shrink: 0;
+  transition: border-color 0.2s ease, background-color 0.2s ease;
+}
+
+.efs-scrub-bar[data-scrubbing="true"] {
+  border-color: var(--accent-border);
+  background-color: var(--accent-soft);
+}
+
+.efs-scrub-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  text-align: center;
+}
+
+.efs-scrub-label {
+  font-size: 0.6rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--text-muted);
+}
+
+.efs-scrub-val {
+  font-size: clamp(0.86rem, 3.4vw, 1.05rem);
+  font-weight: 700;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+  white-space: nowrap;
+}
+
+.efs-chart-wrap {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  background-color: #030508;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  padding: 10px 8px 6px;
+  touch-action: none;
+  cursor: crosshair;
+  position: relative;
+}
+
+.efs-crosshair-line {
+  stroke: var(--accent);
+  stroke-width: 1.25;
+  stroke-dasharray: 4 4;
+  opacity: 0.78;
+}
+
+.efs-crosshair-halo {
+  fill: var(--accent);
+  opacity: 0.25;
+}
+
+.efs-crosshair-dot {
+  fill: #ffffff;
+  stroke: var(--accent);
+  stroke-width: 2.5;
+  filter: drop-shadow(0 0 6px var(--accent-glow));
+}
+
+.efs-hint {
+  text-align: center;
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
 /* ===== Yatay (Landscape) Ekran Yerleşimi ===== */
 @media (orientation: landscape) and (max-height: 560px) {
   .app {
@@ -1565,6 +1752,24 @@ body {
 
   .wp-card-value {
     font-size: clamp(0.95rem, 4vh, 1.2rem);
+  }
+
+  .elev-fs-page {
+    padding-top: max(8px, calc(env(safe-area-inset-top) + 4px));
+    padding-bottom: max(8px, env(safe-area-inset-bottom));
+    gap: 6px;
+  }
+
+  .efs-scrub-bar {
+    padding: 5px 8px;
+  }
+
+  .efs-scrub-val {
+    font-size: clamp(0.8rem, 3.6vh, 0.98rem);
+  }
+
+  .efs-hint {
+    display: none;
   }
 
   .top-bar {

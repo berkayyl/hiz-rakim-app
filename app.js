@@ -78,6 +78,16 @@
   const elevStatMaxEl = document.getElementById('elev-stat-max');
   const elevStatMinEl = document.getElementById('elev-stat-min');
   const elevStatNetEl = document.getElementById('elev-stat-net');
+  const elevFsPageEl = document.getElementById('elevation-fullscreen-page');
+  const btnElevFsBack = document.getElementById('btn-elev-fs-back');
+  const efsNetDiffEl = document.getElementById('efs-net-diff');
+  const efsScrubBarEl = document.getElementById('efs-scrub-bar');
+  const efsScrubTimeEl = document.getElementById('efs-scrub-time');
+  const efsScrubAltEl = document.getElementById('efs-scrub-alt');
+  const efsScrubDiffEl = document.getElementById('efs-scrub-diff');
+  const efsScrubSpeedEl = document.getElementById('efs-scrub-speed');
+  const elevFsWrapEl = document.getElementById('elev-fs-wrap');
+  const elevFsSvgEl = document.getElementById('elev-fs-svg');
   const weatherPageEl = document.getElementById('weather-page');
   const btnWeatherBack = document.getElementById('btn-weather-back');
   const wpLocationEl = document.getElementById('wp-location');
@@ -130,13 +140,18 @@
   let perfRafId = null;
 
   // Canlı arazi yükselti profili (tüm yolculuk) durumu
-  let elevationPoints = []; // { dist: number, alt: number, time: number }
+  let elevationPoints = []; // { dist, distanceKm, alt, speed, time }
   let elevationCumDistM = 0;
-  let lastElevGpsPoint = null; // { lat: number, lon: number, time: number }
+  let lastElevGpsPoint = null; // { lat, lon, time }
   let smoothedAltitude = null;
   let startAltitude = null;
   let smoothedGradePercent = null;
   let elevModalOpen = false;
+  let elevFsOpen = false;
+  let elevFsHistoryPushed = false;
+  let fsRenderedPoints = [];
+  let fsChartMetrics = { width: 320, height: 220, padTop: 22, padBottom: 26 };
+  let fsScrubActive = false;
 
   let wakeLockSentinel = null;
   let wakeLockWanted = true;
@@ -1040,20 +1055,57 @@
     return d;
   }
 
-  function renderElevationSvg(svgEl, wrapEl, isModal) {
+  function formatEpochHHMM(epochMs) {
+    if (!Number.isFinite(epochMs)) return '--:--';
+    const d = new Date(epochMs);
+    return `${String(d.getHours()).padStart(2, '0')}:${String(
+      d.getMinutes()
+    ).padStart(2, '0')}`;
+  }
+
+  function formatDiffSummary(altValue) {
+    if (startAltitude === null || !Number.isFinite(altValue)) {
+      return { text: '-- m', dir: 'neutral' };
+    }
+    const diff = Math.round(altValue) - startAltitude;
+    if (diff > 0) return { text: `+${diff} m`, dir: 'positive' };
+    if (diff < 0) return { text: `-${Math.abs(diff)} m`, dir: 'negative' };
+    return { text: '0 m', dir: 'neutral' };
+  }
+
+  function renderElevationSvg(svgEl, wrapEl, mode) {
     if (!svgEl || !wrapEl) return;
 
-    const width = Math.max(160, Math.round(wrapEl.clientWidth) || (isModal ? 420 : 320));
-    const height = Math.max(36, Math.round(wrapEl.clientHeight) || (isModal ? 170 : 44));
+    const isFullscreen = mode === 'fullscreen';
+    const isModal = mode === 'modal';
+    const isLarge = isModal || isFullscreen;
+
+    const width = Math.max(
+      160,
+      Math.round(wrapEl.clientWidth) || (isFullscreen ? 360 : isModal ? 420 : 320)
+    );
+    const height = Math.max(
+      36,
+      Math.round(wrapEl.clientHeight) || (isFullscreen ? 260 : isModal ? 170 : 44)
+    );
     svgEl.setAttribute('viewBox', `0 0 ${width} ${height}`);
 
-    const gradId = isModal ? 'elev-area-grad-modal' : 'elev-area-grad-mini';
-    const padLeft = isModal ? 38 : 6;
-    const padRight = isModal ? 12 : 8;
-    const padTop = isModal ? 20 : 12;
-    const padBottom = isModal ? 18 : 11;
+    const gradId = isFullscreen
+      ? 'elev-area-grad-fs'
+      : isModal
+        ? 'elev-area-grad-modal'
+        : 'elev-area-grad-mini';
+    const padLeft = isFullscreen ? 50 : isModal ? 38 : 6;
+    const padRight = isFullscreen ? 14 : isModal ? 12 : 8;
+    const padTop = isFullscreen ? 22 : isModal ? 20 : 12;
+    const padBottom = isFullscreen ? 26 : isModal ? 18 : 11;
     const plotW = Math.max(20, width - padLeft - padRight);
     const plotH = Math.max(12, height - padTop - padBottom);
+
+    if (isFullscreen) {
+      fsChartMetrics = { width, height, padTop, padBottom };
+      fsRenderedPoints = [];
+    }
 
     if (elevationPoints.length === 0) {
       const midY = (padTop + plotH / 2).toFixed(1);
@@ -1062,7 +1114,10 @@
       return;
     }
 
-    const sampled = downsampleElevationPoints(elevationPoints, ELEV_MAX_RENDER_POINTS);
+    const sampled = downsampleElevationPoints(
+      elevationPoints,
+      isFullscreen ? 160 : ELEV_MAX_RENDER_POINTS
+    );
     let minAlt = Infinity;
     let maxAlt = -Infinity;
     let minIdx = 0;
@@ -1080,11 +1135,13 @@
       }
     }
 
+    // Sınırsız orantısal dinamik dikey ölçekleme (düz hat korumalı)
     const altSpan = maxAlt - minAlt;
-    const effectiveSpan = Math.max(altSpan, 8); // Düz yolda çizgiyi ortada sabit tut
-    const midAlt = (maxAlt + minAlt) / 2;
-    const yMinAlt = midAlt - effectiveSpan / 2;
-    const yMaxAlt = midAlt + effectiveSpan / 2;
+    const isFlatLine = altSpan <= 0;
+    const yPad = isFlatLine ? 0 : altSpan * 0.1;
+    const yMinAlt = minAlt - yPad;
+    const yMaxAlt = maxAlt + yPad;
+    const yRange = yMaxAlt - yMinAlt;
 
     const firstDist = sampled[0].dist;
     const totalDist = sampled[sampled.length - 1].dist - firstDist;
@@ -1099,13 +1156,20 @@
         xRatio = idx / (sampled.length - 1);
       }
 
-      const yRatio = (pt.alt - yMinAlt) / (yMaxAlt - yMinAlt);
+      const yRatio = isFlatLine ? 0.5 : (pt.alt - yMinAlt) / yRange;
       return {
         x: padLeft + xRatio * plotW,
         y: padTop + (1 - yRatio) * plotH,
-        alt: pt.alt
+        alt: pt.alt,
+        speed: pt.speed,
+        time: pt.time,
+        distanceKm: pt.distanceKm
       };
     });
+
+    if (isFullscreen) {
+      fsRenderedPoints = coords;
+    }
 
     // Tek nokta varken soldan sağa düz bir başlangıç çizgisi göster
     const drawCoords =
@@ -1114,26 +1178,65 @@
         : coords;
 
     const linePath = buildSmoothSvgPath(drawCoords);
-    const baselineY = (height - 1).toFixed(1);
+    const baselineY = (padTop + plotH).toFixed(1);
     const firstPt = drawCoords[0];
     const lastPt = drawCoords[drawCoords.length - 1];
     const areaPath =
       `${linePath} L ${lastPt.x.toFixed(1)} ${baselineY} L ${firstPt.x.toFixed(1)} ${baselineY} Z`;
 
+    // Y-Ekseni kılavuz çizgileri (Düz hatta ortada tek mevcut rakım; normalde Özet: 3, Tam Ekran: 4 seviye)
     let gridMarkup = '';
-    if (isModal) {
-      const levels = [
-        { y: padTop, label: `${Math.round(yMaxAlt)}m` },
-        { y: padTop + plotH / 2, label: `${Math.round(midAlt)}m` },
-        { y: padTop + plotH, label: `${Math.round(yMinAlt)}m` }
-      ];
-      gridMarkup = levels
-        .map(
-          (lv) =>
-            `<line class="elev-grid-line" x1="${padLeft}" y1="${lv.y.toFixed(1)}" x2="${width - padRight}" y2="${lv.y.toFixed(1)}" />` +
-            `<text class="elev-grid-label" x="${padLeft - 5}" y="${(lv.y + 3).toFixed(1)}" text-anchor="end">${lv.label}</text>`
-        )
-        .join('');
+    if (isLarge) {
+      const unitSuffix = isFullscreen ? ' m' : 'm';
+      if (isFlatLine) {
+        const midY = padTop + plotH / 2;
+        gridMarkup =
+          `<line class="elev-grid-line" x1="${padLeft}" y1="${midY.toFixed(1)}" x2="${width - padRight}" y2="${midY.toFixed(1)}" />` +
+          `<text class="elev-grid-label" x="${padLeft - 6}" y="${(midY + 3.5).toFixed(1)}" text-anchor="end">${Math.round(minAlt)}${unitSuffix}</text>`;
+      } else {
+        const steps = isFullscreen ? 3 : 2;
+        const levels = [];
+        for (let s = 0; s <= steps; s++) {
+          const frac = s / steps;
+          const lvAlt = yMaxAlt - frac * yRange;
+          const lvY = padTop + frac * plotH;
+          const formatted = yRange < 3 ? lvAlt.toFixed(1) : String(Math.round(lvAlt));
+          levels.push({ y: lvY, label: `${formatted}${unitSuffix}` });
+        }
+        gridMarkup = levels
+          .map(
+            (lv) =>
+              `<line class="elev-grid-line" x1="${padLeft}" y1="${lv.y.toFixed(1)}" x2="${width - padRight}" y2="${lv.y.toFixed(1)}" />` +
+              `<text class="elev-grid-label" x="${padLeft - 6}" y="${(lv.y + 3.5).toFixed(1)}" text-anchor="end">${lv.label}</text>`
+          )
+          .join('');
+      }
+    }
+
+    // Başlangıç rakımı kesikli yatay referans çizgisi (tüm grafiklerde)
+    let startRefMarkup = '';
+    if (startAltitude !== null) {
+      const startY = isFlatLine
+        ? padTop + plotH / 2
+        : padTop + (1 - (startAltitude - yMinAlt) / yRange) * plotH;
+      if (startY >= padTop - 2 && startY <= padTop + plotH + 2) {
+        startRefMarkup = `<line class="elev-start-ref" x1="${padLeft}" y1="${startY.toFixed(1)}" x2="${width - padRight}" y2="${startY.toFixed(1)}" />`;
+      }
+    }
+
+    // X-Ekseni zaman etiketleri (Tam Ekran: başlangıç, orta, güncel saat)
+    let xAxisMarkup = '';
+    if (isFullscreen && sampled.length >= 1) {
+      const tStart = sampled[0].time;
+      const tEnd = sampled[sampled.length - 1].time;
+      const tMid = Math.round((tStart + tEnd) / 2);
+      const axisY = (height - 6).toFixed(1);
+      const midX = (padLeft + plotW / 2).toFixed(1);
+      const endX = (width - padRight).toFixed(1);
+      xAxisMarkup =
+        `<text class="elev-axis-time" x="${padLeft}" y="${axisY}" text-anchor="start">${formatEpochHHMM(tStart)}</text>` +
+        `<text class="elev-axis-time" x="${midX}" y="${axisY}" text-anchor="middle">${formatEpochHHMM(tMid)}</text>` +
+        `<text class="elev-axis-time" x="${endX}" y="${axisY}" text-anchor="end">${formatEpochHHMM(tEnd)}</text>`;
     }
 
     // Zirve (▲) ve Dip (▼) etiketleri (çakışma korumalı)
@@ -1141,7 +1244,7 @@
     if (sampled.length >= 2 && altSpan >= 1) {
       const peakPt = coords[maxIdx];
       const valleyPt = coords[minIdx];
-      const textClass = isModal
+      const textClass = isLarge
         ? 'elev-marker-text elev-marker-text-modal'
         : 'elev-marker-text';
 
@@ -1152,27 +1255,35 @@
       };
 
       const peakAnchor = getAnchor(peakPt.x);
-      const peakY = Math.max(isModal ? 12 : 9, peakPt.y - (isModal ? 7 : 5));
+      const peakY = Math.max(isLarge ? 13 : 9, peakPt.y - (isLarge ? 7 : 5));
       markersMarkup += `<text class="${textClass} elev-marker-peak" x="${peakPt.x.toFixed(1)}" y="${peakY.toFixed(1)}" text-anchor="${peakAnchor}">▲ ${Math.round(maxAlt)}m</text>`;
 
-      let valleyAnchor = getAnchor(valleyPt.x);
-      let valleyY = Math.min(height - 2, valleyPt.y + (isModal ? 13 : 10));
+      const valleyAnchor = getAnchor(valleyPt.x);
+      const maxValleyY = isFullscreen ? padTop + plotH - 2 : height - 2;
+      let valleyY = Math.min(maxValleyY, valleyPt.y + (isLarge ? 14 : 10));
 
-      // Zirve ve Dip yatayda çok yakınsa çakışmayı önle
       if (Math.abs(peakPt.x - valleyPt.x) < 52 && Math.abs(peakY - valleyY) < 12) {
-        valleyY = Math.min(height - 2, peakY + 13);
+        valleyY = Math.min(maxValleyY, peakY + 13);
       }
 
       markersMarkup += `<text class="${textClass} elev-marker-valley" x="${valleyPt.x.toFixed(1)}" y="${valleyY.toFixed(1)}" text-anchor="${valleyAnchor}">▼ ${Math.round(minAlt)}m</text>`;
     }
 
-    const lineClass = isModal ? 'elev-line elev-line-modal' : 'elev-line';
-    const coreRadius = isModal ? 4 : 3.2;
-    const ringRadius = isModal ? 6 : 4.6;
+    const lineClass = isLarge ? 'elev-line elev-line-modal' : 'elev-line';
+    const coreRadius = isLarge ? 4 : 3.2;
+    const ringRadius = isLarge ? 6 : 4.6;
     const accentColor =
       getComputedStyle(document.documentElement)
         .getPropertyValue('--accent')
         .trim() || '#38bdf8';
+
+    const crosshairMarkup = isFullscreen
+      ? `<g id="elev-fs-crosshair" style="display:none">` +
+          `<line class="efs-crosshair-line" id="efs-ch-line" x1="0" y1="${padTop}" x2="0" y2="${(padTop + plotH).toFixed(1)}" />` +
+          `<circle class="efs-crosshair-halo" id="efs-ch-halo" cx="0" cy="0" r="10" />` +
+          `<circle class="efs-crosshair-dot" id="efs-ch-dot" cx="0" cy="0" r="4.5" />` +
+        `</g>`
+      : '';
 
     svgEl.innerHTML =
       `<defs>` +
@@ -1182,11 +1293,95 @@
         `</linearGradient>` +
       `</defs>` +
       gridMarkup +
+      startRefMarkup +
       `<path d="${areaPath}" fill="url(#${gradId})" />` +
       `<path class="${lineClass}" d="${linePath}" />` +
       markersMarkup +
+      xAxisMarkup +
       `<circle class="elev-pulse-ring" cx="${lastPt.x.toFixed(1)}" cy="${lastPt.y.toFixed(1)}" r="${ringRadius}" />` +
-      `<circle class="elev-pulse-core" cx="${lastPt.x.toFixed(1)}" cy="${lastPt.y.toFixed(1)}" r="${coreRadius}" />`;
+      `<circle class="elev-pulse-core" cx="${lastPt.x.toFixed(1)}" cy="${lastPt.y.toFixed(1)}" r="${coreRadius}" />` +
+      crosshairMarkup;
+  }
+
+  function updateFsScrubReadout(point, isScrubbing) {
+    if (efsScrubBarEl) {
+      efsScrubBarEl.dataset.scrubbing = String(Boolean(isScrubbing));
+    }
+
+    if (!point) {
+      if (efsScrubTimeEl) efsScrubTimeEl.textContent = '--:--';
+      if (efsScrubAltEl) efsScrubAltEl.textContent = '-- m';
+      if (efsScrubDiffEl) {
+        efsScrubDiffEl.textContent = '-- m';
+        efsScrubDiffEl.dataset.dir = 'neutral';
+      }
+      if (efsScrubSpeedEl) efsScrubSpeedEl.textContent = '-- km/s';
+      return;
+    }
+
+    const diff = formatDiffSummary(point.alt);
+    if (efsScrubTimeEl) efsScrubTimeEl.textContent = formatEpochHHMM(point.time);
+    if (efsScrubAltEl) efsScrubAltEl.textContent = `${Math.round(point.alt)} m`;
+    if (efsScrubDiffEl) {
+      efsScrubDiffEl.textContent = diff.text;
+      efsScrubDiffEl.dataset.dir = diff.dir;
+    }
+    if (efsScrubSpeedEl) {
+      efsScrubSpeedEl.textContent =
+        typeof point.speed === 'number' && Number.isFinite(point.speed)
+          ? `${Math.round(point.speed)} km/s`
+          : '0 km/s';
+    }
+  }
+
+  function hideFsCrosshair() {
+    fsScrubActive = false;
+    const chGroup = document.getElementById('elev-fs-crosshair');
+    if (chGroup) chGroup.style.display = 'none';
+    const latest =
+      elevationPoints.length > 0
+        ? elevationPoints[elevationPoints.length - 1]
+        : null;
+    updateFsScrubReadout(latest, false);
+  }
+
+  function scrubFsAtClientX(clientX) {
+    if (!elevFsOpen || !elevFsSvgEl || fsRenderedPoints.length === 0) return;
+
+    const rect = elevFsSvgEl.getBoundingClientRect();
+    if (rect.width <= 0) return;
+
+    const relX = ((clientX - rect.left) / rect.width) * fsChartMetrics.width;
+
+    let nearest = fsRenderedPoints[0];
+    let bestDist = Math.abs(nearest.x - relX);
+    for (let i = 1; i < fsRenderedPoints.length; i++) {
+      const d = Math.abs(fsRenderedPoints[i].x - relX);
+      if (d < bestDist) {
+        bestDist = d;
+        nearest = fsRenderedPoints[i];
+      }
+    }
+
+    fsScrubActive = true;
+    const chGroup = document.getElementById('elev-fs-crosshair');
+    const chLine = document.getElementById('efs-ch-line');
+    const chHalo = document.getElementById('efs-ch-halo');
+    const chDot = document.getElementById('efs-ch-dot');
+
+    if (chGroup && chLine && chHalo && chDot) {
+      const xStr = nearest.x.toFixed(1);
+      const yStr = nearest.y.toFixed(1);
+      chLine.setAttribute('x1', xStr);
+      chLine.setAttribute('x2', xStr);
+      chHalo.setAttribute('cx', xStr);
+      chHalo.setAttribute('cy', yStr);
+      chDot.setAttribute('cx', xStr);
+      chDot.setAttribute('cy', yStr);
+      chGroup.style.display = '';
+    }
+
+    updateFsScrubReadout(nearest, true);
   }
 
   function getNetElevationDiff() {
@@ -1231,7 +1426,7 @@
     }
     if (elevGradeEl) elevGradeEl.textContent = gradeText;
 
-    renderElevationSvg(elevMiniSvgEl, elevMiniWrapEl, false);
+    renderElevationSvg(elevMiniSvgEl, elevMiniWrapEl, 'mini');
 
     if (elevModalOpen) {
       if (elevModalGradeEl) elevModalGradeEl.textContent = gradeText;
@@ -1256,11 +1451,26 @@
         elevStatNetEl.dataset.dir = net.dir;
       }
 
-      renderElevationSvg(elevModalSvgEl, elevModalWrapEl, true);
+      renderElevationSvg(elevModalSvgEl, elevModalWrapEl, 'modal');
+    }
+
+    if (elevFsOpen) {
+      if (efsNetDiffEl) {
+        efsNetDiffEl.textContent = net.miniText;
+        efsNetDiffEl.dataset.dir = net.dir;
+      }
+      if (!fsScrubActive) {
+        renderElevationSvg(elevFsSvgEl, elevFsWrapEl, 'fullscreen');
+        const latest =
+          elevationPoints.length > 0
+            ? elevationPoints[elevationPoints.length - 1]
+            : null;
+        updateFsScrubReadout(latest, false);
+      }
     }
   }
 
-  function updateElevationProfile(lat, lon, rawSpeedKmh, accuracy, roundedAltitude) {
+  function updateElevationProfile(lat, lon, rawSpeedKmh, speedKmh, accuracy, roundedAltitude) {
     if (roundedAltitude === null || smoothedAltitude === null) return;
 
     const now = Date.now();
@@ -1273,7 +1483,13 @@
     // İlk geçerli rakım noktası (başlangıç rakımı)
     if (startAltitude === null || elevationPoints.length === 0) {
       startAltitude = roundedAltitude;
-      elevationPoints.push({ dist: 0, alt: smoothedAltitude, time: now });
+      elevationPoints.push({
+        dist: 0,
+        distanceKm: 0,
+        alt: smoothedAltitude,
+        speed: speedKmh,
+        time: now
+      });
       if (hasGoodAccuracy) {
         lastElevGpsPoint = { lat, lon, time: now };
       }
@@ -1300,7 +1516,9 @@
           lastElevGpsPoint = { lat, lon, time: now };
           elevationPoints.push({
             dist: elevationCumDistM,
+            distanceKm: elevationCumDistM / 1000,
             alt: smoothedAltitude,
+            speed: speedKmh,
             time: now
           });
 
@@ -1347,6 +1565,8 @@
     smoothedAltitude = null;
     startAltitude = null;
     smoothedGradePercent = null;
+    fsScrubActive = false;
+    fsRenderedPoints = [];
     renderElevationUI();
   }
 
@@ -1363,6 +1583,52 @@
     if (!elevModalEl) return;
     elevModalOpen = false;
     elevModalEl.hidden = true;
+  }
+
+  function openElevationFullscreen() {
+    if (!elevFsPageEl || elevFsOpen) return;
+
+    elevFsOpen = true;
+    fsScrubActive = false;
+    elevFsPageEl.classList.add('is-open');
+    elevFsPageEl.setAttribute('aria-hidden', 'false');
+
+    try {
+      window.history.pushState({ telemetrixView: 'elevation-fs' }, '');
+      elevFsHistoryPushed = true;
+    } catch (_) {
+      elevFsHistoryPushed = false;
+    }
+
+    requestAnimationFrame(() => {
+      renderElevationUI();
+    });
+  }
+
+  function closeElevationFullscreen(fromPopState = false) {
+    if (!elevFsPageEl || !elevFsOpen) return;
+
+    elevFsOpen = false;
+    fsScrubActive = false;
+    elevFsPageEl.classList.remove('is-open');
+    elevFsPageEl.setAttribute('aria-hidden', 'true');
+
+    if (!fromPopState && elevFsHistoryPushed) {
+      elevFsHistoryPushed = false;
+      try {
+        window.history.back();
+      } catch (_) {
+        // Sessizce geç
+      }
+    } else if (fromPopState) {
+      elevFsHistoryPushed = false;
+    }
+
+    if (elevModalOpen) {
+      requestAnimationFrame(() => {
+        renderElevationUI();
+      });
+    }
   }
 
   function setupElevationProfile() {
@@ -1389,12 +1655,88 @@
     }
 
     if (elevModalWrapEl) {
-      elevModalWrapEl.addEventListener('click', closeElevationModal);
+      elevModalWrapEl.addEventListener('click', openElevationFullscreen);
+      elevModalWrapEl.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          openElevationFullscreen();
+        }
+      });
     }
 
+    if (btnElevFsBack) {
+      btnElevFsBack.addEventListener('click', () =>
+        closeElevationFullscreen(false)
+      );
+    }
+
+    // Tam ekran grafik etkileşimli imleç (dokunma ve fare)
+    if (elevFsWrapEl) {
+      let pointerDown = false;
+
+      elevFsWrapEl.addEventListener('pointerdown', (e) => {
+        pointerDown = true;
+        try {
+          elevFsWrapEl.setPointerCapture(e.pointerId);
+        } catch (_) {
+          // Desteklenmeyen ortamda sessizce geç
+        }
+        scrubFsAtClientX(e.clientX);
+      });
+
+      elevFsWrapEl.addEventListener('pointermove', (e) => {
+        if (pointerDown || e.pointerType === 'mouse') {
+          scrubFsAtClientX(e.clientX);
+        }
+      });
+
+      const endScrub = () => {
+        pointerDown = false;
+        hideFsCrosshair();
+      };
+
+      elevFsWrapEl.addEventListener('pointerup', endScrub);
+      elevFsWrapEl.addEventListener('pointercancel', endScrub);
+      elevFsWrapEl.addEventListener('pointerleave', endScrub);
+
+      elevFsWrapEl.addEventListener(
+        'touchstart',
+        (e) => {
+          if (e.touches && e.touches.length > 0) {
+            scrubFsAtClientX(e.touches[0].clientX);
+          }
+        },
+        { passive: true }
+      );
+
+      elevFsWrapEl.addEventListener(
+        'touchmove',
+        (e) => {
+          if (e.touches && e.touches.length > 0) {
+            e.preventDefault();
+            scrubFsAtClientX(e.touches[0].clientX);
+          }
+        },
+        { passive: false }
+      );
+
+      elevFsWrapEl.addEventListener('touchend', endScrub, { passive: true });
+      elevFsWrapEl.addEventListener('touchcancel', endScrub, { passive: true });
+    }
+
+    window.addEventListener('popstate', () => {
+      if (elevFsOpen) {
+        closeElevationFullscreen(true);
+      }
+    });
+
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && elevModalOpen) {
-        closeElevationModal();
+      if (e.key === 'Escape') {
+        if (elevFsOpen) {
+          closeElevationFullscreen(false);
+        } else if (elevModalOpen) {
+          closeElevationModal();
+        }
       }
     });
 
@@ -1769,6 +2111,7 @@
       latitude,
       longitude,
       lastRawSpeedKmh,
+      speedKmh,
       accuracy,
       roundedAltitude
     );

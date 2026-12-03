@@ -235,7 +235,18 @@
         </button>
       </div>
 
-      <div class="elev-modal-chart-wrap" id="elev-modal-wrap">
+      <div
+        class="elev-modal-chart-wrap"
+        id="elev-modal-wrap"
+        role="button"
+        tabindex="0"
+        aria-label="Tam ekran arazi grafiğini aç"
+      >
+        <span class="elev-expand-hint" aria-hidden="true" title="Tam ekran aç">
+          <svg class="icon icon-outline" viewBox="0 0 24 24">
+            <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>
+          </svg>
+        </span>
         <svg class="elev-svg" id="elev-modal-svg" aria-hidden="true"></svg>
       </div>
 
@@ -367,6 +378,56 @@
         </div>
       </div>
     </div>
+  </section>
+
+  <!-- Tam Ekran Arazi Grafiği Sayfası (3. Kademe) -->
+  <section
+    class="elev-fs-page"
+    id="elevation-fullscreen-page"
+    role="dialog"
+    aria-modal="true"
+    aria-label="Tam ekran arazi profili"
+    aria-hidden="true"
+  >
+    <header class="efs-header">
+      <button type="button" class="wp-back-btn" id="btn-elev-fs-back" aria-label="Özet penceresine dön">
+        <svg class="icon icon-outline" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M19 12H5M12 19l-7-7 7-7"/>
+        </svg>
+        <span>Özet</span>
+      </button>
+
+      <div class="efs-title">Arazi Profili</div>
+
+      <div class="efs-net-pill">
+        <span class="elev-stat elev-net" id="efs-net-diff" data-dir="neutral">-- m</span>
+      </div>
+    </header>
+
+    <div class="efs-scrub-bar" id="efs-scrub-bar" data-scrubbing="false" aria-live="polite">
+      <div class="efs-scrub-item">
+        <span class="efs-scrub-label">SAAT</span>
+        <span class="efs-scrub-val" id="efs-scrub-time">--:--</span>
+      </div>
+      <div class="efs-scrub-item">
+        <span class="efs-scrub-label">RAKIM</span>
+        <span class="efs-scrub-val" id="efs-scrub-alt">-- m</span>
+      </div>
+      <div class="efs-scrub-item">
+        <span class="efs-scrub-label">FARK</span>
+        <span class="efs-scrub-val elev-net" id="efs-scrub-diff" data-dir="neutral">-- m</span>
+      </div>
+      <div class="efs-scrub-item">
+        <span class="efs-scrub-label">HIZ</span>
+        <span class="efs-scrub-val" id="efs-scrub-speed">-- km/s</span>
+      </div>
+    </div>
+
+    <div class="efs-chart-wrap" id="elev-fs-wrap">
+      <svg class="elev-svg" id="elev-fs-svg" aria-label="Etkileşimli yükselti grafiği"></svg>
+    </div>
+
+    <div class="efs-hint" id="efs-hint">Noktaları incelemek için grafik üzerinde parmağınızı kaydırın</div>
   </section>
 
   <script src="app.js" defer></script>
