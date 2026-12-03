@@ -135,7 +135,6 @@
   let smoothedAltitude = null;
   let startAltitude = null;
   let smoothedGradePercent = null;
-  let currentSlopeState = 'flat';
   let elevModalOpen = false;
 
   let wakeLockSentinel = null;
@@ -863,17 +862,6 @@
     return Math.round(smoothedAltitude);
   }
 
-  function classifySlopeState(gradePercent, isMoving) {
-    if (!isMoving || gradePercent === null || !Number.isFinite(gradePercent)) {
-      return 'flat';
-    }
-    if (gradePercent >= 5) return 'climb-steep';
-    if (gradePercent >= 1.5) return 'climb';
-    if (gradePercent <= -5) return 'descent-steep';
-    if (gradePercent <= -1.5) return 'descent';
-    return 'flat';
-  }
-
   function formatGradeText(gradePercent, isMoving) {
     if (elevationPoints.length === 0) return '--';
     if (!isMoving) return '0.0%';
@@ -1079,15 +1067,15 @@
     const lineClass = isModal ? 'elev-line elev-line-modal' : 'elev-line';
     const coreRadius = isModal ? 4 : 3.2;
     const ringRadius = isModal ? 6 : 4.6;
-    const hostEl = isModal ? elevModalEl : elevCardEl;
-    const resolvedColor =
-      (hostEl && getComputedStyle(hostEl).getPropertyValue('--elev-color').trim()) ||
-      '#38bdf8';
+    const accentColor =
+      getComputedStyle(document.documentElement)
+        .getPropertyValue('--accent')
+        .trim() || '#38bdf8';
 
     svgEl.innerHTML =
       `<defs>` +
         `<linearGradient id="${gradId}" x1="0" y1="0" x2="0" y2="1">` +
-          `<stop offset="0%" stop-color="${resolvedColor}" stop-opacity="0.30" />` +
+          `<stop offset="0%" stop-color="${accentColor}" stop-opacity="0.30" />` +
           `<stop offset="100%" stop-color="#000000" stop-opacity="0" />` +
         `</linearGradient>` +
       `</defs>` +
@@ -1134,10 +1122,6 @@
     const isMoving = lastRawSpeedKmh >= ELEV_MIN_MOVE_KMH;
     const net = getNetElevationDiff();
     const gradeText = formatGradeText(smoothedGradePercent, isMoving);
-    currentSlopeState = classifySlopeState(smoothedGradePercent, isMoving);
-
-    if (elevCardEl) elevCardEl.dataset.slope = currentSlopeState;
-    if (elevModalEl) elevModalEl.dataset.slope = currentSlopeState;
 
     if (elevNetDiffEl) {
       elevNetDiffEl.textContent = net.miniText;
@@ -1261,7 +1245,6 @@
     smoothedAltitude = null;
     startAltitude = null;
     smoothedGradePercent = null;
-    currentSlopeState = 'flat';
     renderElevationUI();
   }
 

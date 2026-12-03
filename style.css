@@ -378,8 +378,6 @@ body {
 
 /* ===== Canlı Arazi Telemetri / Yükselti Profili ===== */
 .elevation-card {
-  --elev-color: var(--accent);
-  --elev-glow: var(--accent-glow);
   display: flex;
   flex-direction: column;
   width: 100%;
@@ -398,30 +396,6 @@ body {
 
 .elevation-card:active {
   transform: scale(0.985);
-}
-
-.elevation-card[data-slope="climb"],
-.elev-modal-backdrop[data-slope="climb"] {
-  --elev-color: #f59e0b;
-  --elev-glow: rgba(245, 158, 11, 0.55);
-}
-
-.elevation-card[data-slope="climb-steep"],
-.elev-modal-backdrop[data-slope="climb-steep"] {
-  --elev-color: #ef4444;
-  --elev-glow: rgba(239, 68, 68, 0.6);
-}
-
-.elevation-card[data-slope="descent"],
-.elev-modal-backdrop[data-slope="descent"] {
-  --elev-color: #22c55e;
-  --elev-glow: rgba(34, 197, 94, 0.55);
-}
-
-.elevation-card[data-slope="descent-steep"],
-.elev-modal-backdrop[data-slope="descent-steep"] {
-  --elev-color: #38bdf8;
-  --elev-glow: rgba(56, 189, 248, 0.55);
 }
 
 .elev-header {
@@ -456,11 +430,11 @@ body {
 .elev-grade {
   font-size: clamp(0.7rem, 2.7vw, 0.82rem);
   font-weight: 700;
-  color: var(--elev-color);
+  color: var(--accent);
   font-variant-numeric: tabular-nums;
   font-feature-settings: "tnum" 1;
   white-space: nowrap;
-  transition: color 0.3s ease;
+  transition: color 0.25s ease;
 }
 
 .elev-chart-wrap {
@@ -479,12 +453,12 @@ body {
 
 .elev-line {
   fill: none;
-  stroke: var(--elev-color);
+  stroke: var(--accent);
   stroke-width: 2;
   stroke-linecap: round;
   stroke-linejoin: round;
-  filter: drop-shadow(0 0 5px var(--elev-glow));
-  transition: stroke 0.35s ease, filter 0.35s ease;
+  filter: drop-shadow(0 0 5px var(--accent-glow));
+  transition: stroke 0.25s ease, filter 0.25s ease;
 }
 
 .elev-line-modal {
@@ -529,24 +503,22 @@ body {
 
 .elev-pulse-core {
   fill: #ffffff;
-  stroke: var(--elev-color);
+  stroke: var(--accent);
   stroke-width: 2;
-  transition: stroke 0.35s ease;
+  transition: stroke 0.25s ease;
 }
 
 .elev-pulse-ring {
-  fill: var(--elev-color);
+  fill: var(--accent);
   opacity: 0.45;
   transform-box: fill-box;
   transform-origin: center;
   animation: elev-pulse 1.9s ease-out infinite;
-  transition: fill 0.35s ease;
+  transition: fill 0.25s ease;
 }
 
 /* ===== Arazi Profili Detay Penceresi (AMOLED Modal) ===== */
 .elev-modal-backdrop {
-  --elev-color: var(--accent);
-  --elev-glow: var(--accent-glow);
   position: fixed;
   inset: 0;
   z-index: 100;
