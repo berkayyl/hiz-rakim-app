@@ -699,11 +699,34 @@ body {
   padding: 12px 16px;
 }
 
+.metric-card-interactive {
+  cursor: pointer;
+  transition: border-color 0.2s ease, transform 0.12s ease, background-color 0.2s ease;
+}
+
+.metric-card-interactive:active {
+  transform: scale(0.975);
+  border-color: var(--accent-border);
+}
+
 .metric-header {
   display: inline-flex;
   align-items: center;
   gap: 7px;
   color: var(--text-secondary);
+}
+
+.metric-header-weather {
+  display: flex;
+  width: 100%;
+}
+
+.metric-chevron {
+  margin-left: auto;
+  font-size: 1.15rem;
+  line-height: 1;
+  font-weight: 500;
+  color: var(--text-muted);
 }
 
 .icon-altitude,
@@ -1027,6 +1050,335 @@ body {
   text-align: center;
 }
 
+/* ===== Tam Ekran Hava Durumu Sayfası ===== */
+.weather-page {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100vh;
+  height: 100dvh;
+  background-color: var(--bg);
+  padding-top: max(14px, calc(env(safe-area-inset-top) + 8px));
+  padding-right: max(16px, env(safe-area-inset-right));
+  padding-bottom: max(16px, env(safe-area-inset-bottom));
+  padding-left: max(16px, env(safe-area-inset-left));
+  gap: 14px;
+  opacity: 0;
+  transform: translateY(20px);
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.22s ease, transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.22s ease;
+}
+
+.weather-page.is-open {
+  opacity: 1;
+  transform: translateY(0);
+  visibility: visible;
+  pointer-events: auto;
+}
+
+.wp-header {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  max-width: 640px;
+  margin: 0 auto;
+  flex-shrink: 0;
+}
+
+.wp-back-btn,
+.wp-refresh-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 7px 12px;
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: border-color 0.18s ease, transform 0.12s ease;
+}
+
+.wp-back-btn .icon {
+  color: var(--accent);
+}
+
+.wp-back-btn:active,
+.wp-refresh-btn:active {
+  transform: scale(0.95);
+  border-color: var(--accent-border);
+}
+
+.wp-location {
+  text-align: center;
+  font-size: clamp(0.9rem, 3.5vw, 1.08rem);
+  font-weight: 700;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wp-updated-time {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+}
+
+.wp-refresh-icon {
+  width: 16px;
+  height: 16px;
+  color: var(--accent);
+}
+
+.wp-refresh-btn.is-loading .wp-refresh-icon {
+  animation: wp-spin 0.85s linear infinite;
+}
+
+.wp-content {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  max-width: 640px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: 8px;
+}
+
+.wp-notice {
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 11px 14px;
+  font-size: 0.85rem;
+  line-height: 1.4;
+  color: var(--text-secondary);
+  text-align: center;
+}
+
+.wp-notice[hidden] {
+  display: none;
+}
+
+.wp-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 6px;
+  padding: 14px 12px 10px;
+}
+
+.wp-hero-svg {
+  width: 68px;
+  height: 68px;
+  color: var(--accent);
+  filter: drop-shadow(0 0 12px var(--accent-glow));
+  transition: color 0.25s ease, filter 0.25s ease;
+}
+
+.wp-hero-temp {
+  font-size: clamp(3.6rem, 16vw, 5.2rem);
+  font-weight: 700;
+  line-height: 0.96;
+  letter-spacing: -0.04em;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+}
+
+.wp-hero-desc {
+  font-size: clamp(1rem, 4vw, 1.22rem);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.wp-hero-meta {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  font-size: clamp(0.84rem, 3.2vw, 0.96rem);
+  font-weight: 600;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+}
+
+.wp-meta-dot {
+  color: var(--text-muted);
+}
+
+.wp-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.wp-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 13px 14px;
+}
+
+.wp-card-header {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.wp-card-icon {
+  width: 18px;
+  height: 18px;
+  color: var(--accent);
+  transition: color 0.25s ease;
+}
+
+.wp-card-label {
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wp-card-value {
+  font-size: clamp(1.1rem, 4.4vw, 1.4rem);
+  font-weight: 700;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+  white-space: nowrap;
+}
+
+.wp-card-value-sun {
+  font-size: clamp(1rem, 3.9vw, 1.3rem);
+}
+
+.wp-hourly-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.wp-section-title {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--text-muted);
+  padding-left: 2px;
+}
+
+.wp-hourly-strip {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+  scroll-snap-type: x proximity;
+  scrollbar-width: none;
+  padding-bottom: 4px;
+}
+
+.wp-hourly-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.wp-hourly-empty {
+  width: 100%;
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 18px 14px;
+  text-align: center;
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+}
+
+.wp-hour-card {
+  flex: 0 0 72px;
+  scroll-snap-align: start;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 15px;
+  padding: 11px 8px;
+  text-align: center;
+}
+
+.wp-hour-card.is-now {
+  border-color: var(--accent-border);
+  background-color: var(--accent-soft);
+}
+
+.wp-hour-time {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.wp-hour-card.is-now .wp-hour-time {
+  color: var(--accent);
+}
+
+.wp-hour-icon {
+  width: 22px;
+  height: 22px;
+  color: var(--accent);
+}
+
+.wp-hour-temp {
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.wp-hour-precip {
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.wp-hour-precip.is-likely {
+  color: var(--accent);
+}
+
 /* ===== Yatay (Landscape) Ekran Yerleşimi ===== */
 @media (orientation: landscape) and (max-height: 560px) {
   .app {
@@ -1090,6 +1442,42 @@ body {
 
   .elev-modal-stat {
     padding: 7px 9px;
+  }
+
+  .weather-page {
+    padding-top: max(10px, calc(env(safe-area-inset-top) + 6px));
+    gap: 10px;
+  }
+
+  .wp-hero {
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 14px;
+    padding: 4px 8px;
+  }
+
+  .wp-hero-svg {
+    width: 48px;
+    height: 48px;
+  }
+
+  .wp-hero-temp {
+    font-size: clamp(2.6rem, 11vh, 3.6rem);
+  }
+
+  .wp-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .wp-card {
+    padding: 9px 10px;
+    gap: 5px;
+  }
+
+  .wp-card-value {
+    font-size: clamp(0.95rem, 4vh, 1.2rem);
   }
 
   .top-bar {
@@ -1239,5 +1627,14 @@ body {
   100% {
     opacity: 0;
     transform: scale(2.6);
+  }
+}
+
+@keyframes wp-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
   }
 }

@@ -78,6 +78,22 @@
   const elevStatMaxEl = document.getElementById('elev-stat-max');
   const elevStatMinEl = document.getElementById('elev-stat-min');
   const elevStatNetEl = document.getElementById('elev-stat-net');
+  const weatherPageEl = document.getElementById('weather-page');
+  const btnWeatherBack = document.getElementById('btn-weather-back');
+  const wpLocationEl = document.getElementById('wp-location');
+  const btnWeatherRefresh = document.getElementById('btn-weather-refresh');
+  const wpUpdatedTimeEl = document.getElementById('wp-updated-time');
+  const wpNoticeEl = document.getElementById('wp-notice');
+  const wpHeroSvgEl = document.getElementById('wp-hero-svg');
+  const wpTempEl = document.getElementById('wp-temp');
+  const wpDescEl = document.getElementById('wp-desc');
+  const wpFeelsEl = document.getElementById('wp-feels');
+  const wpMinMaxEl = document.getElementById('wp-minmax');
+  const wpWindEl = document.getElementById('wp-wind');
+  const wpHumidityEl = document.getElementById('wp-humidity');
+  const wpPrecipEl = document.getElementById('wp-precip');
+  const wpSunEl = document.getElementById('wp-sun');
+  const wpHourlyStripEl = document.getElementById('wp-hourly-strip');
 
   // ===== Uygulama Durumu =====
   let watchId = null;
@@ -91,6 +107,8 @@
   let lastWeatherTime = 0;
   let lastKnownWeather = null;
   let isFetchingWeather = false;
+  let weatherPageOpen = false;
+  let weatherHistoryPushed = false;
 
   // Yol bilgisayarı (Trip) ve pusula durumu
   let tripMaxSpeedKmh = 0;
@@ -317,6 +335,7 @@
         lastKnownLocation = label;
         lastGeocodeCoords = { lat, lon };
         locationTextEl.textContent = label;
+        if (wpLocationEl) wpLocationEl.textContent = label;
         updateOnlineIndicator(false);
       } else if (!navigator.onLine) {
         updateOnlineIndicator(true);
@@ -346,23 +365,272 @@
 
   function mapWeatherCode(code) {
     if (code === 0) return { key: 'clear', label: 'Açık' };
-    if (code === 1 || code === 2) return { key: 'partlyCloudy', label: 'Parçalı bulutlu' };
-    if (code === 3) return { key: 'cloudy', label: 'Bulutlu' };
-    if (code === 45 || code === 48) return { key: 'fog', label: 'Sisli' };
+    if (code === 1) return { key: 'partlyCloudy', label: 'Az Bulutlu' };
+    if (code === 2) return { key: 'partlyCloudy', label: 'Parçalı Bulutlu' };
+    if (code === 3) return { key: 'cloudy', label: 'Çok Bulutlu' };
+    if (code === 45) return { key: 'fog', label: 'Sisli' };
+    if (code === 48) return { key: 'fog', label: 'Kırağılı Sis' };
+    if (code === 51 || code === 53 || code === 55) {
+      return { key: 'rain', label: 'Çiseleme' };
+    }
+    if (code === 56 || code === 57) {
+      return { key: 'rain', label: 'Dondurucu Çiseleme' };
+    }
+    if (code === 61) return { key: 'rain', label: 'Hafif Yağmurlu' };
+    if (code === 63) return { key: 'rain', label: 'Yağmurlu' };
+    if (code === 65) return { key: 'rain', label: 'Şiddetli Yağmur' };
+    if (code === 66 || code === 67) {
+      return { key: 'rain', label: 'Dondurucu Yağmur' };
+    }
+    if (code === 71) return { key: 'snow', label: 'Hafif Karlı' };
+    if (code === 73) return { key: 'snow', label: 'Karlı' };
+    if (code === 75 || code === 77) return { key: 'snow', label: 'Yoğun Karlı' };
+    if (code === 80 || code === 81 || code === 82) {
+      return { key: 'rain', label: 'Sağanak Yağışlı' };
+    }
+    if (code === 85 || code === 86) {
+      return { key: 'snow', label: 'Kar Sağanağı' };
+    }
+    if (code === 95) return { key: 'storm', label: 'Gök Gürültülü Fırtına' };
+    if (code === 96 || code === 99) {
+      return { key: 'storm', label: 'Dolu ve Fırtına' };
+    }
+    return { key: 'cloudy', label: 'Hava Durumu' };
+  }
+
+  function extractIsoTimeHHMM(isoStr) {
+    if (typeof isoStr !== 'string' || isoStr.length < 16) return '--:--';
+    return isoStr.slice(11, 16);
+  }
+
+  function parseOpenMeteoResponse(data) {
+    const current = data?.current;
     if (
-      (code >= 51 && code <= 57) ||
-      (code >= 61 && code <= 67) ||
-      (code >= 80 && code <= 82)
+      !current ||
+      typeof current.temperature_2m !== 'number' ||
+      !Number.isFinite(current.temperature_2m)
     ) {
-      return { key: 'rain', label: 'Yağmurlu' };
+      return null;
     }
-    if ((code >= 71 && code <= 77) || code === 85 || code === 86) {
-      return { key: 'snow', label: 'Karlı' };
+
+    const hourly = data?.hourly || {};
+    const hourlyTimes = Array.isArray(hourly.time) ? hourly.time : [];
+    const hourlyTemps = Array.isArray(hourly.temperature_2m)
+      ? hourly.temperature_2m
+      : [];
+    const hourlyPrecips = Array.isArray(hourly.precipitation_probability)
+      ? hourly.precipitation_probability
+      : [];
+    const hourlyCodes = Array.isArray(hourly.weather_code)
+      ? hourly.weather_code
+      : [];
+
+    const currentHourKey =
+      typeof current.time === 'string' && current.time.length >= 13
+        ? `${current.time.slice(0, 13)}:00`
+        : '';
+
+    let startIdx = 0;
+    if (currentHourKey && hourlyTimes.length > 0) {
+      const found = hourlyTimes.findIndex((t) => typeof t === 'string' && t >= currentHourKey);
+      if (found >= 0) startIdx = found;
     }
-    if (code === 95 || code === 96 || code === 99) {
-      return { key: 'storm', label: 'Fırtınalı' };
+
+    const next12Hours = [];
+    for (let i = startIdx; i < Math.min(hourlyTimes.length, startIdx + 12); i++) {
+      const tempVal = hourlyTemps[i];
+      const precipVal = hourlyPrecips[i];
+      next12Hours.push({
+        time: extractIsoTimeHHMM(hourlyTimes[i]),
+        isNow: i === startIdx,
+        temp:
+          typeof tempVal === 'number' && Number.isFinite(tempVal)
+            ? Math.round(tempVal)
+            : null,
+        precip:
+          typeof precipVal === 'number' && Number.isFinite(precipVal)
+            ? Math.round(precipVal)
+            : null,
+        code: hourlyCodes[i]
+      });
     }
-    return { key: 'cloudy', label: 'Hava durumu' };
+
+    const currentPrecipVal = hourlyPrecips[startIdx];
+    const daily = data?.daily || {};
+    const maxArr = Array.isArray(daily.temperature_2m_max)
+      ? daily.temperature_2m_max
+      : [];
+    const minArr = Array.isArray(daily.temperature_2m_min)
+      ? daily.temperature_2m_min
+      : [];
+    const sunriseArr = Array.isArray(daily.sunrise) ? daily.sunrise : [];
+    const sunsetArr = Array.isArray(daily.sunset) ? daily.sunset : [];
+
+    const nowDate = new Date();
+    const updatedLabel = `${String(nowDate.getHours()).padStart(2, '0')}:${String(
+      nowDate.getMinutes()
+    ).padStart(2, '0')}`;
+
+    return {
+      temp: current.temperature_2m,
+      apparentTemp:
+        typeof current.apparent_temperature === 'number' &&
+        Number.isFinite(current.apparent_temperature)
+          ? current.apparent_temperature
+          : null,
+      humidity:
+        typeof current.relative_humidity_2m === 'number' &&
+        Number.isFinite(current.relative_humidity_2m)
+          ? Math.round(current.relative_humidity_2m)
+          : null,
+      windSpeed:
+        typeof current.wind_speed_10m === 'number' &&
+        Number.isFinite(current.wind_speed_10m)
+          ? Math.round(current.wind_speed_10m)
+          : null,
+      windDir:
+        typeof current.wind_direction_10m === 'number' &&
+        Number.isFinite(current.wind_direction_10m)
+          ? headingToDirection(current.wind_direction_10m)
+          : '',
+      precipProb:
+        typeof currentPrecipVal === 'number' && Number.isFinite(currentPrecipVal)
+          ? Math.round(currentPrecipVal)
+          : null,
+      code: current.weather_code,
+      maxTemp:
+        typeof maxArr[0] === 'number' && Number.isFinite(maxArr[0])
+          ? Math.round(maxArr[0])
+          : null,
+      minTemp:
+        typeof minArr[0] === 'number' && Number.isFinite(minArr[0])
+          ? Math.round(minArr[0])
+          : null,
+      sunrise: extractIsoTimeHHMM(sunriseArr[0]),
+      sunset: extractIsoTimeHHMM(sunsetArr[0]),
+      hourly: next12Hours,
+      updatedAt: updatedLabel
+    };
+  }
+
+  function renderWeatherPage() {
+    if (!weatherPageEl) return;
+
+    if (wpLocationEl) {
+      wpLocationEl.textContent = lastKnownLocation || 'Konum bekleniyor...';
+    }
+
+    const weather = lastKnownWeather;
+    const isOffline = !navigator.onLine;
+
+    if (wpNoticeEl) {
+      if (!weather && isOffline) {
+        wpNoticeEl.textContent =
+          'İnternet bağlantısı yok. Bağlantı sağlandığında hava durumu otomatik güncellenecek.';
+        wpNoticeEl.hidden = false;
+      } else if (!weather && !lastCoords) {
+        wpNoticeEl.textContent =
+          'GPS konumu bekleniyor. Konum alındığında hava durumu otomatik yüklenecek.';
+        wpNoticeEl.hidden = false;
+      } else if (weather && isOffline) {
+        wpNoticeEl.textContent =
+          'Çevrimdışı mod — son alınan hava durumu verileri gösteriliyor.';
+        wpNoticeEl.hidden = false;
+      } else {
+        wpNoticeEl.hidden = true;
+      }
+    }
+
+    if (!weather) {
+      if (wpUpdatedTimeEl) wpUpdatedTimeEl.textContent = '--:--';
+      if (wpHeroSvgEl) wpHeroSvgEl.innerHTML = WEATHER_SVG_PATHS.cloudy;
+      if (wpTempEl) wpTempEl.textContent = '--°C';
+      if (wpDescEl) {
+        wpDescEl.textContent = isOffline
+          ? 'Çevrimdışı'
+          : 'Hava durumu bekleniyor';
+      }
+      if (wpFeelsEl) wpFeelsEl.textContent = 'Hissedilen --°C';
+      if (wpMinMaxEl) wpMinMaxEl.textContent = 'Maks --° / Min --°';
+      if (wpWindEl) wpWindEl.textContent = '-- km/s';
+      if (wpHumidityEl) wpHumidityEl.textContent = '--%';
+      if (wpPrecipEl) wpPrecipEl.textContent = '--%';
+      if (wpSunEl) wpSunEl.textContent = '--:-- / --:--';
+      if (wpHourlyStripEl) {
+        wpHourlyStripEl.innerHTML =
+          '<div class="wp-hourly-empty">Saatlik tahmin verisi bekleniyor...</div>';
+      }
+      return;
+    }
+
+    const { key, label } = mapWeatherCode(weather.code);
+    if (wpUpdatedTimeEl) wpUpdatedTimeEl.textContent = weather.updatedAt || '--:--';
+    if (wpHeroSvgEl) {
+      wpHeroSvgEl.innerHTML = WEATHER_SVG_PATHS[key] || WEATHER_SVG_PATHS.cloudy;
+    }
+    if (wpTempEl) wpTempEl.textContent = `${Math.round(weather.temp)}°C`;
+    if (wpDescEl) wpDescEl.textContent = label;
+    if (wpFeelsEl) {
+      wpFeelsEl.textContent =
+        weather.apparentTemp !== null
+          ? `Hissedilen ${Math.round(weather.apparentTemp)}°C`
+          : 'Hissedilen --°C';
+    }
+    if (wpMinMaxEl) {
+      const maxStr = weather.maxTemp !== null ? `${weather.maxTemp}°` : '--°';
+      const minStr = weather.minTemp !== null ? `${weather.minTemp}°` : '--°';
+      wpMinMaxEl.textContent = `Maks ${maxStr} / Min ${minStr}`;
+    }
+    if (wpWindEl) {
+      if (weather.windSpeed !== null) {
+        wpWindEl.textContent = weather.windDir
+          ? `${weather.windSpeed} km/s · ${weather.windDir}`
+          : `${weather.windSpeed} km/s`;
+      } else {
+        wpWindEl.textContent = '-- km/s';
+      }
+    }
+    if (wpHumidityEl) {
+      wpHumidityEl.textContent =
+        weather.humidity !== null ? `%${weather.humidity}` : '--%';
+    }
+    if (wpPrecipEl) {
+      wpPrecipEl.textContent =
+        weather.precipProb !== null ? `%${weather.precipProb}` : '--%';
+    }
+    if (wpSunEl) {
+      wpSunEl.textContent = `${weather.sunrise} / ${weather.sunset}`;
+    }
+
+    if (wpHourlyStripEl) {
+      if (Array.isArray(weather.hourly) && weather.hourly.length > 0) {
+        wpHourlyStripEl.innerHTML = weather.hourly
+          .map((item) => {
+            const mapped = mapWeatherCode(item.code);
+            const svgInner =
+              WEATHER_SVG_PATHS[mapped.key] || WEATHER_SVG_PATHS.cloudy;
+            const timeLabel = item.isNow ? 'Şimdi' : item.time;
+            const tempLabel = item.temp !== null ? `${item.temp}°` : '--°';
+            const precipVal = item.precip !== null ? item.precip : 0;
+            const precipLabel = item.precip !== null ? `%${item.precip}` : '--%';
+            const likelyClass = precipVal >= 30 ? ' is-likely' : '';
+            const nowClass = item.isNow ? ' is-now' : '';
+
+            return (
+              `<div class="wp-hour-card${nowClass}">` +
+                `<span class="wp-hour-time">${timeLabel}</span>` +
+                `<svg class="icon-outline wp-hour-icon" viewBox="0 0 24 24" aria-hidden="true">${svgInner}</svg>` +
+                `<span class="wp-hour-temp">${tempLabel}</span>` +
+                `<span class="wp-hour-precip${likelyClass}">${precipLabel}</span>` +
+              `</div>`
+            );
+          })
+          .join('');
+      } else {
+        wpHourlyStripEl.innerHTML =
+          '<div class="wp-hourly-empty">Saatlik tahmin verisi alınamadı.</div>';
+      }
+    }
   }
 
   function renderWeather(weather) {
@@ -370,6 +638,7 @@
       weatherSvgEl.innerHTML = WEATHER_SVG_PATHS.cloudy;
       weatherTempEl.textContent = '--°C';
       weatherCardEl.removeAttribute('title');
+      if (weatherPageOpen) renderWeatherPage();
       return;
     }
 
@@ -377,6 +646,10 @@
     weatherSvgEl.innerHTML = WEATHER_SVG_PATHS[key] || WEATHER_SVG_PATHS.cloudy;
     weatherTempEl.textContent = `${Math.round(weather.temp)}°C`;
     weatherCardEl.title = `${label}, ${Math.round(weather.temp)}°C`;
+
+    if (weatherPageOpen) {
+      renderWeatherPage();
+    }
   }
 
   async function maybeUpdateWeather(lat, lon, force = false) {
@@ -385,6 +658,8 @@
     if (!navigator.onLine) {
       if (!lastKnownWeather) {
         renderWeather(null);
+      } else if (weatherPageOpen) {
+        renderWeatherPage();
       }
       return;
     }
@@ -406,26 +681,24 @@
 
     isFetchingWeather = true;
     lastWeatherTime = now;
+    if (btnWeatherRefresh) btnWeatherRefresh.classList.add('is-loading');
 
     try {
       const url =
         `https://api.open-meteo.com/v1/forecast` +
         `?latitude=${encodeURIComponent(lat)}` +
         `&longitude=${encodeURIComponent(lon)}` +
-        `&current=temperature_2m,weather_code`;
+        `&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m,wind_direction_10m` +
+        `&hourly=temperature_2m,precipitation_probability,weather_code` +
+        `&daily=temperature_2m_max,temperature_2m_min,sunrise,sunset` +
+        `&timezone=auto` +
+        `&forecast_days=2`;
 
       const data = await fetchJsonWithTimeout(url);
-      const current = data?.current;
+      const parsed = parseOpenMeteoResponse(data);
 
-      if (
-        current &&
-        typeof current.temperature_2m === 'number' &&
-        Number.isFinite(current.temperature_2m)
-      ) {
-        lastKnownWeather = {
-          temp: current.temperature_2m,
-          code: current.weather_code
-        };
+      if (parsed) {
+        lastKnownWeather = parsed;
         lastWeatherCoords = { lat, lon };
         renderWeather(lastKnownWeather);
       }
@@ -433,10 +706,95 @@
       // Hata veya internet kesintisinde son bilinen hava durumunu koru
       if (!lastKnownWeather) {
         renderWeather(null);
+      } else if (weatherPageOpen) {
+        renderWeatherPage();
       }
     } finally {
       isFetchingWeather = false;
+      if (btnWeatherRefresh) btnWeatherRefresh.classList.remove('is-loading');
     }
+  }
+
+  function openWeatherPage() {
+    if (!weatherPageEl || weatherPageOpen) return;
+
+    if (elevModalOpen) {
+      closeElevationModal();
+    }
+
+    weatherPageOpen = true;
+    weatherPageEl.classList.add('is-open');
+    weatherPageEl.setAttribute('aria-hidden', 'false');
+
+    try {
+      window.history.pushState({ telemetrixView: 'weather' }, '');
+      weatherHistoryPushed = true;
+    } catch (_) {
+      weatherHistoryPushed = false;
+    }
+
+    renderWeatherPage();
+
+    if (lastCoords && !lastKnownWeather && navigator.onLine) {
+      maybeUpdateWeather(lastCoords.lat, lastCoords.lon, true);
+    }
+  }
+
+  function closeWeatherPage(fromPopState = false) {
+    if (!weatherPageEl || !weatherPageOpen) return;
+
+    weatherPageOpen = false;
+    weatherPageEl.classList.remove('is-open');
+    weatherPageEl.setAttribute('aria-hidden', 'true');
+
+    if (!fromPopState && weatherHistoryPushed) {
+      weatherHistoryPushed = false;
+      try {
+        window.history.back();
+      } catch (_) {
+        // Sessizce geç
+      }
+    } else if (fromPopState) {
+      weatherHistoryPushed = false;
+    }
+  }
+
+  function setupWeatherPage() {
+    if (weatherCardEl) {
+      weatherCardEl.addEventListener('click', openWeatherPage);
+      weatherCardEl.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          openWeatherPage();
+        }
+      });
+    }
+
+    if (btnWeatherBack) {
+      btnWeatherBack.addEventListener('click', () => closeWeatherPage(false));
+    }
+
+    if (btnWeatherRefresh) {
+      btnWeatherRefresh.addEventListener('click', () => {
+        if (lastCoords && navigator.onLine) {
+          maybeUpdateWeather(lastCoords.lat, lastCoords.lon, true);
+        } else {
+          renderWeatherPage();
+        }
+      });
+    }
+
+    window.addEventListener('popstate', () => {
+      if (weatherPageOpen) {
+        closeWeatherPage(true);
+      }
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && weatherPageOpen) {
+        closeWeatherPage(false);
+      }
+    });
   }
 
   // ===== Kokpit Renk Temaları =====
@@ -1560,10 +1918,12 @@
 
     window.addEventListener('offline', () => {
       updateOnlineIndicator(true);
+      if (weatherPageOpen) renderWeatherPage();
     });
 
     window.addEventListener('online', () => {
       updateOnlineIndicator(false);
+      if (weatherPageOpen) renderWeatherPage();
       if (lastCoords) {
         maybeUpdateLocationName(lastCoords.lat, lastCoords.lon, true);
         maybeUpdateWeather(lastCoords.lat, lastCoords.lon, !lastKnownWeather);
@@ -1576,6 +1936,7 @@
     setupThemeSwitcher();
     initSpeedGauge();
     setupElevationProfile();
+    setupWeatherPage();
     startClockAndTripTicker();
     setupWakeLock();
     setupFullscreen();

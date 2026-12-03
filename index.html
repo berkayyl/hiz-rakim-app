@@ -114,12 +114,20 @@
           <div class="metric-value" id="altitude-value">-- m</div>
         </div>
 
-        <div class="metric-card" id="weather-card" aria-live="polite">
-          <div class="metric-header">
+        <div
+          class="metric-card metric-card-interactive"
+          id="weather-card"
+          role="button"
+          tabindex="0"
+          aria-live="polite"
+          aria-label="Hava durumu, detaylı tahmin sayfasını açmak için dokunun"
+        >
+          <div class="metric-header metric-header-weather">
             <svg class="icon icon-outline icon-weather-label" id="weather-svg" viewBox="0 0 24 24" aria-hidden="true">
               <path d="M6.5 19h11a4.5 4.5 0 0 0 .9-8.9A6 6 0 0 0 6.7 8.4 4 4 0 0 0 6.5 19z"/>
             </svg>
             <span class="metric-label">HAVA</span>
+            <span class="metric-chevron" aria-hidden="true">›</span>
           </div>
           <div class="metric-value" id="weather-temp">--°C</div>
         </div>
@@ -256,6 +264,103 @@
       </div>
     </div>
   </div>
+
+  <!-- Tam Ekran Hava Durumu Sayfası -->
+  <section
+    class="weather-page"
+    id="weather-page"
+    role="dialog"
+    aria-modal="true"
+    aria-label="Detaylı hava durumu"
+    aria-hidden="true"
+  >
+    <header class="wp-header">
+      <button type="button" class="wp-back-btn" id="btn-weather-back" aria-label="Kokpite dön">
+        <svg class="icon icon-outline" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M19 12H5M12 19l-7-7 7-7"/>
+        </svg>
+        <span>Kokpit</span>
+      </button>
+
+      <div class="wp-location" id="wp-location">Konum bekleniyor...</div>
+
+      <button type="button" class="wp-refresh-btn" id="btn-weather-refresh" aria-label="Hava durumunu yenile" title="Yenile">
+        <span class="wp-updated-time" id="wp-updated-time">--:--</span>
+        <svg class="icon icon-outline wp-refresh-icon" id="wp-refresh-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M21 12a9 9 0 1 1-2.64-6.36M21 3v6h-6"/>
+        </svg>
+      </button>
+    </header>
+
+    <div class="wp-content">
+      <div class="wp-notice" id="wp-notice" hidden></div>
+
+      <!-- Üst Özet -->
+      <div class="wp-hero">
+        <svg class="icon-outline wp-hero-svg" id="wp-hero-svg" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M6.5 19h11a4.5 4.5 0 0 0 .9-8.9A6 6 0 0 0 6.7 8.4 4 4 0 0 0 6.5 19z"/>
+        </svg>
+        <div class="wp-hero-temp" id="wp-temp">--°C</div>
+        <div class="wp-hero-desc" id="wp-desc">Hava durumu bekleniyor</div>
+        <div class="wp-hero-meta" id="wp-meta">
+          <span id="wp-feels">Hissedilen --°C</span>
+          <span class="wp-meta-dot" aria-hidden="true">·</span>
+          <span id="wp-minmax">Maks --° / Min --°</span>
+        </div>
+      </div>
+
+      <!-- 2x2 Detay Kartları -->
+      <div class="wp-grid" aria-label="Hava durumu detayları">
+        <div class="wp-card">
+          <div class="wp-card-header">
+            <svg class="icon icon-outline wp-card-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M9.59 4.59A2 2 0 1 1 11 8H2m10.59 11.41A2 2 0 1 0 14 16H2m15.73-8.27A2.5 2.5 0 1 1 19.5 12H2"/>
+            </svg>
+            <span class="wp-card-label">RÜZGAR</span>
+          </div>
+          <div class="wp-card-value" id="wp-wind">-- km/s</div>
+        </div>
+
+        <div class="wp-card">
+          <div class="wp-card-header">
+            <svg class="icon icon-outline wp-card-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/>
+            </svg>
+            <span class="wp-card-label">NEM</span>
+          </div>
+          <div class="wp-card-value" id="wp-humidity">--%</div>
+        </div>
+
+        <div class="wp-card">
+          <div class="wp-card-header">
+            <svg class="icon icon-outline wp-card-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M6.5 15h11a4 4 0 0 0 .8-7.9A5.5 5.5 0 0 0 7.2 5.9 3.5 3.5 0 0 0 6.5 15zM8.5 18l-1 3M12.5 18l-1 3M16.5 18l-1 3"/>
+            </svg>
+            <span class="wp-card-label">YAĞIŞ İHTİMALİ</span>
+          </div>
+          <div class="wp-card-value" id="wp-precip">--%</div>
+        </div>
+
+        <div class="wp-card">
+          <div class="wp-card-header">
+            <svg class="icon icon-outline wp-card-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 2v3M4.93 7.93l2.12 2.12M19.07 7.93l-2.12 2.12M2 18h20M6 18a6 6 0 0 1 12 0"/>
+            </svg>
+            <span class="wp-card-label">GÜN DOĞUMU / BATIMI</span>
+          </div>
+          <div class="wp-card-value wp-card-value-sun" id="wp-sun">--:-- / --:--</div>
+        </div>
+      </div>
+
+      <!-- 12 Saatlik Tahmin Şeridi -->
+      <div class="wp-hourly-section" aria-label="12 saatlik hava tahmini">
+        <div class="wp-section-title">SAATLİK TAHMİN (12 SAAT)</div>
+        <div class="wp-hourly-strip" id="wp-hourly-strip">
+          <div class="wp-hourly-empty">Saatlik tahmin verisi bekleniyor...</div>
+        </div>
+      </div>
+    </div>
+  </section>
 
   <script src="app.js" defer></script>
 </body>
