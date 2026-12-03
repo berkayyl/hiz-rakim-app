@@ -19,6 +19,7 @@
   <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
 
   <title>Telemetrix</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -30,6 +31,12 @@
           <time class="clock-display" id="clock-display" aria-label="Saat">--:--</time>
 
           <div class="top-bar-pills">
+            <button type="button" class="nav-btn" id="nav-btn" aria-label="Navigasyonu aç" title="Navigasyon">
+              <svg class="icon icon-outline" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M3 11l18-8-8 18-2.5-7.5L3 11z"/>
+              </svg>
+            </button>
+
             <button type="button" class="trips-btn" id="trips-btn" aria-label="Yolculuk günlüğünü aç" title="Yolculuk Günlüğü">
               <svg class="icon icon-outline" viewBox="0 0 24 24" aria-hidden="true">
                 <circle cx="6" cy="18" r="2.2"/>
@@ -85,6 +92,23 @@
         </svg>
         <span class="ice-text" id="ice-warning-text">GİZLİ BUZLANMA RİSKİ</span>
         <span class="ice-temp" id="ice-warning-temp">2°C</span>
+      </button>
+
+      <!-- Aktif Rota Mini Şeridi (Yalnızca Rota Aktifken Görünür) -->
+      <button
+        type="button"
+        class="nav-mini-banner"
+        id="nav-mini-banner"
+        aria-live="polite"
+        title="Navigasyon ekranını aç"
+        hidden
+      >
+        <svg class="icon icon-outline nav-mini-icon" id="nav-mini-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M12 19V5M5 12l7-7 7 7"/>
+        </svg>
+        <span class="nav-mini-dist" id="nav-mini-dist">-- m</span>
+        <span class="nav-mini-text" id="nav-mini-text">Rota aktif</span>
+        <span class="nav-mini-chevron" aria-hidden="true">›</span>
       </button>
 
       <!-- Ana Hız Göstergesi ve Dijital Kadran Yayı -->
@@ -602,6 +626,112 @@
     </div>
   </div>
 
+  <!-- Tam Ekran Koyu AMOLED Navigasyon Sayfası -->
+  <section
+    class="nav-page"
+    id="nav-page"
+    role="dialog"
+    aria-modal="true"
+    aria-label="Uygulama içi navigasyon"
+    aria-hidden="true"
+  >
+    <header class="np-header">
+      <button type="button" class="wp-back-btn" id="btn-nav-back" aria-label="Kokpite dön">
+        <svg class="icon icon-outline" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M19 12H5M12 19l-7-7 7-7"/>
+        </svg>
+        <span>Kokpit</span>
+      </button>
+
+      <div class="np-title">NAVİGASYON</div>
+
+      <button type="button" class="np-voice-btn" id="nav-voice-btn" aria-pressed="true" aria-label="Sesli yönlendirme" title="Sesli Yönlendirme">
+        <svg class="icon icon-outline" id="nav-voice-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M11 5L6 9H2v6h4l5 4V5zM15.54 8.46a5 5 0 0 1 0 7.07M19.07 4.93a10 10 0 0 1 0 14.14"/>
+        </svg>
+      </button>
+    </header>
+
+    <!-- Başlangıç / Varış Arama Kartı -->
+    <div class="np-search-card" id="nav-search-card">
+      <div class="np-origin-row">
+        <span class="np-dot-origin" aria-hidden="true"></span>
+        <span class="np-origin-text" id="nav-origin-text">Mevcut Konumum</span>
+      </div>
+      <div class="np-dest-row">
+        <span class="np-dot-dest" aria-hidden="true"></span>
+        <input
+          type="search"
+          class="np-dest-input"
+          id="nav-dest-input"
+          autocomplete="off"
+          placeholder="Hedef ara veya haritaya dokun..."
+          aria-label="Varış noktası ara"
+        >
+        <button type="button" class="np-clear-btn" id="btn-nav-clear-search" aria-label="Aramayı temizle" hidden>
+          <svg class="icon icon-outline" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M18 6L6 18M6 6l12 12"/>
+          </svg>
+        </button>
+      </div>
+      <div class="np-results" id="nav-search-results" role="listbox" hidden></div>
+    </div>
+
+    <!-- Adım Adım Yönlendirme Kartı (Rota Aktifken) -->
+    <div class="np-turn-card" id="nav-turn-card" hidden>
+      <div class="np-turn-icon-box">
+        <svg class="icon icon-outline np-turn-svg" id="nav-turn-svg" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M12 19V5M5 12l7-7 7 7"/>
+        </svg>
+      </div>
+      <div class="np-turn-info">
+        <div class="np-turn-primary" id="nav-turn-primary">Rota hesaplanıyor...</div>
+        <div class="np-turn-road" id="nav-turn-road">-</div>
+      </div>
+    </div>
+
+    <!-- Koyu Harita Alanı -->
+    <div class="np-map-wrap">
+      <div class="np-map" id="nav-map" aria-label="Navigasyon haritası"></div>
+
+      <div class="np-map-status" id="nav-map-status" role="status" hidden></div>
+
+      <button type="button" class="np-recenter-btn" id="btn-nav-recenter" aria-label="Konuma ortala" hidden>
+        <svg class="icon icon-outline" viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="12" r="3"/>
+          <path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>
+        </svg>
+        <span>Konuma Ortala</span>
+      </button>
+
+      <div class="np-speed-badge" id="nav-speed-badge" aria-label="Anlık hız">
+        <span class="np-speed-val" id="nav-speed-val">0</span>
+        <span class="np-speed-unit">km/s</span>
+      </div>
+    </div>
+
+    <!-- Alt Kokpit Bilgi Paneli (Rota Aktifken) -->
+    <div class="np-bottom-panel" id="nav-bottom-panel" hidden>
+      <div class="np-summary-grid">
+        <div class="np-summary-item">
+          <span class="np-summary-label">MESAFE</span>
+          <span class="np-summary-val" id="nav-rem-dist">-- km</span>
+        </div>
+        <div class="np-summary-item">
+          <span class="np-summary-label">SÜRE</span>
+          <span class="np-summary-val" id="nav-rem-time">-- dk</span>
+        </div>
+        <div class="np-summary-item">
+          <span class="np-summary-label">VARIŞ</span>
+          <span class="np-summary-val" id="nav-eta">--:--</span>
+        </div>
+      </div>
+
+      <button type="button" class="np-stop-btn" id="btn-nav-stop">ROTAYI BİTİR</button>
+    </div>
+  </section>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" defer crossorigin=""></script>
   <script src="app.js" defer></script>
 </body>
 </html>

@@ -110,17 +110,18 @@ body {
 .top-bar-pills {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   flex-shrink: 0;
 }
 
+.nav-btn,
 .trips-btn,
 .theme-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 36px;
-  height: 36px;
+  width: 34px;
+  height: 34px;
   padding: 0;
   background-color: var(--surface);
   border: 1px solid var(--border);
@@ -131,11 +132,19 @@ body {
   transition: border-color 0.2s ease, transform 0.12s ease, background-color 0.2s ease, color 0.25s ease;
 }
 
-.trips-btn .icon {
-  width: 17px;
-  height: 17px;
+.nav-btn.is-active {
+  background-color: var(--accent-soft);
+  border-color: var(--accent-border);
+  box-shadow: 0 0 10px var(--accent-glow);
 }
 
+.nav-btn .icon,
+.trips-btn .icon {
+  width: 16px;
+  height: 16px;
+}
+
+.nav-btn:active,
 .trips-btn:active,
 .theme-btn:active {
   transform: scale(0.92);
@@ -143,8 +152,8 @@ body {
 }
 
 .theme-swatch {
-  width: 14px;
-  height: 14px;
+  width: 13px;
+  height: 13px;
   border-radius: 50%;
   background-color: var(--accent);
   box-shadow: 0 0 8px var(--accent-glow);
@@ -152,7 +161,7 @@ body {
 }
 
 .clock-display {
-  font-size: clamp(1.7rem, 7.2vw, 2.6rem);
+  font-size: clamp(1.5rem, 6.2vw, 2.45rem);
   font-weight: 700;
   line-height: 1;
   letter-spacing: -0.02em;
@@ -386,6 +395,71 @@ body {
 .ice-badge[data-level="critical"] .ice-icon,
 .ice-badge[data-level="critical"] .ice-temp {
   color: #bae6fd;
+}
+
+/* ===== Aktif Rota Mini Şeridi (Kokpit) ===== */
+.nav-mini-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  max-width: 460px;
+  margin: 0 auto;
+  min-height: 34px;
+  padding: 6px 12px;
+  background-color: #050a10;
+  border: 1px solid var(--accent-border);
+  border-radius: var(--radius-pill);
+  color: var(--text-primary);
+  font-family: inherit;
+  cursor: pointer;
+  flex-shrink: 0;
+  box-shadow: 0 0 10px var(--accent-soft);
+  transition: transform 0.12s ease, border-color 0.2s ease;
+}
+
+.nav-mini-banner[hidden] {
+  display: none;
+}
+
+.nav-mini-banner:active {
+  transform: scale(0.98);
+}
+
+.nav-mini-icon {
+  width: 16px;
+  height: 16px;
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.nav-mini-dist {
+  font-size: clamp(0.76rem, 2.9vw, 0.88rem);
+  font-weight: 800;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.nav-mini-text {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  font-size: clamp(0.74rem, 2.8vw, 0.86rem);
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.nav-mini-chevron {
+  font-size: 1.05rem;
+  line-height: 1;
+  color: var(--text-muted);
+  flex-shrink: 0;
 }
 
 /* ===== Ana Hız Göstergesi ve SVG Kadran Yayı ===== */
@@ -2251,6 +2325,507 @@ body {
   color: #fca5a5;
 }
 
+/* ===== Tam Ekran Koyu AMOLED Navigasyon Sayfası ===== */
+.nav-page {
+  position: fixed;
+  inset: 0;
+  z-index: 125;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100vh;
+  height: 100dvh;
+  background-color: var(--bg);
+  padding-top: max(12px, calc(env(safe-area-inset-top) + 6px));
+  padding-right: max(14px, env(safe-area-inset-right));
+  padding-bottom: max(12px, env(safe-area-inset-bottom));
+  padding-left: max(14px, env(safe-area-inset-left));
+  gap: 10px;
+  opacity: 0;
+  transform: translateY(18px);
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.22s ease, transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.22s ease;
+}
+
+.nav-page.is-open {
+  opacity: 1;
+  transform: translateY(0);
+  visibility: visible;
+  pointer-events: auto;
+}
+
+.np-header {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  flex-shrink: 0;
+}
+
+.np-title {
+  text-align: center;
+  font-size: clamp(0.86rem, 3.3vw, 1.04rem);
+  font-weight: 800;
+  letter-spacing: 0.09em;
+  color: var(--text-primary);
+}
+
+.np-voice-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: border-color 0.2s ease, color 0.2s ease, background-color 0.2s ease;
+}
+
+.np-voice-btn[aria-pressed="true"] {
+  background-color: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent);
+}
+
+.np-search-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 8px 12px;
+  gap: 6px;
+  flex-shrink: 0;
+  z-index: 20;
+}
+
+.np-search-card[hidden] {
+  display: none;
+}
+
+.np-origin-row,
+.np-dest-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 32px;
+}
+
+.np-origin-row {
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  padding-bottom: 5px;
+}
+
+.np-dot-origin {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 2px solid var(--accent);
+  background-color: #000000;
+  flex-shrink: 0;
+}
+
+.np-dot-dest {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background-color: var(--accent);
+  box-shadow: 0 0 6px var(--accent-glow);
+  flex-shrink: 0;
+}
+
+.np-origin-text {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.np-dest-input {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 0.92rem;
+  font-weight: 600;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.np-dest-input::placeholder {
+  color: var(--text-muted);
+}
+
+.np-clear-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.06);
+  border: none;
+  color: var(--text-secondary);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.np-clear-btn[hidden] {
+  display: none;
+}
+
+.np-clear-btn .icon {
+  width: 14px;
+  height: 14px;
+}
+
+.np-results {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(100% + 6px);
+  background-color: #000000;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  overflow: hidden;
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.85);
+  max-height: 250px;
+  overflow-y: auto;
+  z-index: 30;
+}
+
+.np-results[hidden] {
+  display: none;
+}
+
+.np-result-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  text-align: left;
+  padding: 10px 12px;
+  background-color: #000000;
+  border: none;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  color: var(--text-primary);
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.np-result-item:last-child {
+  border-bottom: none;
+}
+
+.np-result-item:active {
+  background-color: var(--accent-soft);
+}
+
+.np-result-title {
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.np-result-sub {
+  font-size: 0.74rem;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.np-result-empty {
+  padding: 12px;
+  text-align: center;
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+}
+
+/* Adım Adım Yönlendirme Kartı */
+.np-turn-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background-color: #060a10;
+  border: 1px solid var(--accent-border);
+  border-radius: 16px;
+  padding: 11px 14px;
+  flex-shrink: 0;
+  box-shadow: 0 0 14px var(--accent-soft);
+}
+
+.np-turn-card[hidden] {
+  display: none;
+}
+
+.np-turn-icon-box {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 12px;
+  background-color: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  flex-shrink: 0;
+}
+
+.np-turn-svg {
+  width: 28px;
+  height: 28px;
+  color: var(--accent);
+}
+
+.np-turn-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.np-turn-primary {
+  font-size: clamp(0.95rem, 3.8vw, 1.15rem);
+  font-weight: 700;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.np-turn-road {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Koyu Harita Alanı */
+.np-map-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  background-color: #000000;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  overflow: hidden;
+}
+
+.np-map {
+  width: 100%;
+  height: 100%;
+  background-color: #000000;
+}
+
+.np-map.nav-map-osm-dark .leaflet-tile-pane {
+  filter: invert(100%) hue-rotate(180deg) brightness(92%) contrast(92%) grayscale(25%);
+}
+
+.np-map .leaflet-control-attribution {
+  background: rgba(0, 0, 0, 0.72) !important;
+  color: rgba(255, 255, 255, 0.45) !important;
+  font-size: 9px !important;
+}
+
+.np-map .leaflet-control-attribution a {
+  color: rgba(255, 255, 255, 0.55) !important;
+}
+
+.np-map-status {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  right: 10px;
+  z-index: 450;
+  background-color: rgba(5, 8, 13, 0.92);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 10px 12px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  text-align: center;
+  line-height: 1.35;
+}
+
+.np-map-status[hidden] {
+  display: none;
+}
+
+.np-recenter-btn {
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+  z-index: 450;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 12px;
+  background-color: rgba(6, 9, 14, 0.92);
+  border: 1px solid var(--accent-border);
+  border-radius: var(--radius-pill);
+  color: var(--accent);
+  font-family: inherit;
+  font-size: 0.76rem;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.7);
+}
+
+.np-recenter-btn[hidden] {
+  display: none;
+}
+
+.np-recenter-btn .icon {
+  width: 15px;
+  height: 15px;
+}
+
+.np-speed-badge {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  z-index: 450;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 60px;
+  padding: 6px 10px;
+  background-color: rgba(0, 0, 0, 0.9);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.75);
+  pointer-events: none;
+}
+
+.np-speed-val {
+  font-size: 1.45rem;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+}
+
+.np-speed-unit {
+  font-size: 0.62rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+  margin-top: 2px;
+}
+
+/* Harita İşaretçileri */
+.nav-vehicle-marker {
+  background: transparent;
+  border: none;
+}
+
+.nav-vehicle-arrow {
+  width: 30px;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.25s ease;
+}
+
+.nav-dest-marker {
+  background: transparent;
+  border: none;
+}
+
+.nav-dest-pin {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background-color: var(--accent);
+  border: 3px solid #ffffff;
+  box-shadow: 0 0 12px var(--accent-glow);
+}
+
+/* Alt Kokpit Bilgi Paneli */
+.np-bottom-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.np-bottom-panel[hidden] {
+  display: none;
+}
+
+.np-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.np-summary-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  padding: 8px 6px;
+}
+
+.np-summary-label {
+  font-size: 0.6rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--text-muted);
+}
+
+.np-summary-val {
+  font-size: clamp(0.92rem, 3.6vw, 1.12rem);
+  font-weight: 700;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+  white-space: nowrap;
+}
+
+.np-stop-btn {
+  width: 100%;
+  min-height: 44px;
+  border-radius: 13px;
+  background-color: rgba(239, 68, 68, 0.14);
+  border: 1px solid rgba(239, 68, 68, 0.5);
+  color: #fca5a5;
+  font-family: inherit;
+  font-size: 0.84rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+}
+
+.np-stop-btn:active {
+  transform: scale(0.985);
+}
+
 /* ===== Yatay (Landscape) Ekran Yerleşimi ===== */
 @media (orientation: landscape) and (max-height: 560px) {
   .app {
@@ -2262,10 +2837,11 @@ body {
   .dashboard {
     display: grid;
     grid-template-columns: 1.15fr 1fr;
-    grid-template-rows: auto auto auto auto auto;
+    grid-template-rows: auto auto auto auto auto auto;
     grid-template-areas:
       "speed top"
       "speed ice"
+      "speed navmini"
       "speed elevation"
       "speed metrics"
       "speed trip";
@@ -2273,6 +2849,13 @@ body {
     align-items: center;
     column-gap: 16px;
     row-gap: 5px;
+  }
+
+  .nav-mini-banner {
+    grid-area: navmini;
+    max-width: none;
+    min-height: 28px;
+    padding: 4px 10px;
   }
 
   .ice-badge {
@@ -2404,15 +2987,17 @@ body {
     font-size: clamp(1.45rem, 6.5vh, 2.2rem);
   }
 
+  .nav-btn,
   .trips-btn,
   .theme-btn {
-    width: 30px;
-    height: 30px;
+    width: 28px;
+    height: 28px;
   }
 
+  .nav-btn .icon,
   .trips-btn .icon {
-    width: 14px;
-    height: 14px;
+    width: 13px;
+    height: 13px;
   }
 
   .theme-swatch {
@@ -2473,11 +3058,42 @@ body {
 
   .perf-card {
     grid-column: 2;
-    grid-row: 3 / 6;
+    grid-row: 4 / 7;
     max-width: none;
     margin: 0;
     padding: 10px 14px;
     gap: 8px;
+  }
+
+  .nav-page {
+    padding-top: max(8px, calc(env(safe-area-inset-top) + 4px));
+    padding-bottom: max(8px, env(safe-area-inset-bottom));
+    gap: 6px;
+  }
+
+  .np-turn-card {
+    padding: 7px 10px;
+    gap: 10px;
+  }
+
+  .np-turn-icon-box {
+    width: 36px;
+    height: 36px;
+  }
+
+  .np-bottom-panel {
+    flex-direction: row;
+    align-items: stretch;
+  }
+
+  .np-summary-grid {
+    flex: 1;
+  }
+
+  .np-stop-btn {
+    width: auto;
+    padding: 0 18px;
+    min-height: 0;
   }
 
   .perf-timer {

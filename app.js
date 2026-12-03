@@ -10,6 +10,11 @@
   const PERF_BEST_STORAGE_KEY = 'telemetrix_best_0_100_sec';
   const THEME_STORAGE_KEY = 'telemetrix_theme';
   const TRIPS_STORAGE_KEY = 'telemetrix_saved_trips';
+  const NAV_VOICE_STORAGE_KEY = 'telemetrix_nav_voice';
+  const NAV_STEP_ARRIVE_M = 35; // Manevra geçiş mesafesi
+  const NAV_OFF_ROUTE_M = 60; // Rotadan sapma eşiği
+  const NAV_REROUTE_COOLDOWN_MS = 10000; // Yeniden rotalama bekleme süresi (10 sn)
+  const NAV_SEARCH_DEBOUNCE_MS = 450; // Nominatim arama gecikmesi
   const SESSION_MIN_POINT_DIST_M = 8; // Oturum GPS izi için en az 8 m hareket
   const SESSION_CLIMB_HYSTERESIS_M = 3; // Oturum toplam tırmanış gürültü eşiği
   const SAVED_TRIP_MAX_POINTS = 1800; // localStorage güvenliği için nokta limiti
@@ -41,6 +46,7 @@
   // ===== DOM Referansları =====
   const appEl = document.getElementById('app');
   const clockDisplayEl = document.getElementById('clock-display');
+  const btnNav = document.getElementById('nav-btn');
   const btnTrips = document.getElementById('trips-btn');
   const btnTheme = document.getElementById('btn-theme');
   const compassPillEl = document.getElementById('compass-pill');
@@ -63,6 +69,10 @@
   const iceWarningBadgeEl = document.getElementById('ice-warning-badge');
   const iceWarningTextEl = document.getElementById('ice-warning-text');
   const iceWarningTempEl = document.getElementById('ice-warning-temp');
+  const navMiniBannerEl = document.getElementById('nav-mini-banner');
+  const navMiniIconEl = document.getElementById('nav-mini-icon');
+  const navMiniDistEl = document.getElementById('nav-mini-dist');
+  const navMiniTextEl = document.getElementById('nav-mini-text');
   const statusBannerEl = document.getElementById('status-banner');
   const statusBannerTextEl = document.getElementById('status-banner-text');
   const btnRetryGps = document.getElementById('btn-retry-gps');
@@ -134,6 +144,28 @@
   const deleteTripModalSubEl = document.getElementById('delete-trip-modal-sub');
   const btnCancelDeleteTrip = document.getElementById('btn-cancel-delete-trip');
   const btnConfirmDeleteTrip = document.getElementById('btn-confirm-delete-trip');
+  const navPageEl = document.getElementById('nav-page');
+  const btnNavBack = document.getElementById('btn-nav-back');
+  const btnNavVoice = document.getElementById('nav-voice-btn');
+  const navVoiceIconEl = document.getElementById('nav-voice-icon');
+  const navSearchCardEl = document.getElementById('nav-search-card');
+  const navOriginTextEl = document.getElementById('nav-origin-text');
+  const navDestInputEl = document.getElementById('nav-dest-input');
+  const btnNavClearSearch = document.getElementById('btn-nav-clear-search');
+  const navSearchResultsEl = document.getElementById('nav-search-results');
+  const navTurnCardEl = document.getElementById('nav-turn-card');
+  const navTurnSvgEl = document.getElementById('nav-turn-svg');
+  const navTurnPrimaryEl = document.getElementById('nav-turn-primary');
+  const navTurnRoadEl = document.getElementById('nav-turn-road');
+  const navMapEl = document.getElementById('nav-map');
+  const navMapStatusEl = document.getElementById('nav-map-status');
+  const btnNavRecenter = document.getElementById('btn-nav-recenter');
+  const navSpeedValEl = document.getElementById('nav-speed-val');
+  const navBottomPanelEl = document.getElementById('nav-bottom-panel');
+  const navRemDistEl = document.getElementById('nav-rem-dist');
+  const navRemTimeEl = document.getElementById('nav-rem-time');
+  const navEtaEl = document.getElementById('nav-eta');
+  const btnNavStop = document.getElementById('btn-nav-stop');
   const weatherPageEl = document.getElementById('weather-page');
   const btnWeatherBack = document.getElementById('btn-weather-back');
   const wpLocationEl = document.getElementById('wp-location');
@@ -215,6 +247,29 @@
   let tripsPageOpen = false;
   let tripsHistoryPushed = false;
   let tripsFeedbackTimer = null;
+
+  // Uygulama İçi Navigasyon (Leaflet + Nominatim + OSRM) durumu
+  let navPageOpen = false;
+  let navHistoryPushed = false;
+  let navVoiceEnabled = true;
+  let navMap = null;
+  let navTileLayer = null;
+  let navTileErrorCount = 0;
+  let navUsingOsmFallback = false;
+  let navVehicleMarker = null;
+  let navDestMarker = null;
+  let navRouteLine = null;
+  let navRouteGlow = null;
+  let navFollowUser = true;
+  let navActive = false;
+  let navDestination = null; // { lat, lon, name }
+  let navRouteCoords = []; // [[lat, lon], ...]
+  let navSteps = []; // { lat, lon, distance, duration, type, modifier, exit, name, spoken300, spoken80, spokenArrive }
+  let navCurrentStepIndex = 0;
+  let navLastRerouteTime = 0;
+  let navIsRouting = false;
+  let navSearchDebounceTimer = null;
+  let navSearchAbortController = null;
 
   let wakeLockSentinel = null;
   let wakeLockWanted = true;
@@ -414,6 +469,7 @@
         lastGeocodeCoords = { lat, lon };
         locationTextEl.textContent = label;
         if (wpLocationEl) wpLocationEl.textContent = label;
+        if (navOriginTextEl) navOriginTextEl.textContent = `Mevcut Konumum · ${label}`;
         updateOnlineIndicator(false);
       } else if (!navigator.onLine) {
         updateOnlineIndicator(true);
@@ -1079,6 +1135,7 @@
         applyTheme(nextTheme.id, true);
         renderElevationUI();
         if (tripsPageOpen) renderSelectedTripCard();
+        refreshNavThemeColors();
       });
     }
   }
@@ -2638,6 +2695,879 @@
     });
   }
 
+  // ===== Uygulama İçi Navigasyon (Leaflet + Nominatim + OSRM + Sesli Yönlendirme) =====
+  const NAV_MANEUVER_SVG = {
+    straight: '<path d="M12 19V5M6 11l6-6 6 6"/>',
+    right: '<path d="M7 19V11a3 3 0 0 1 3-3h8M14 4l4 4-4 4"/>',
+    left: '<path d="M17 19V11a3 3 0 0 0-3-3H6M10 4L6 8l4 4"/>',
+    slightRight: '<path d="M8 19v-5l8-8M11 6h5v5"/>',
+    slightLeft: '<path d="M16 19v-5L8 6M13 6H8v5"/>',
+    uturn: '<path d="M17 19V9a4 4 0 0 0-8 0v8M5 13l4 4 4-4"/>',
+    roundabout: '<circle cx="12" cy="12" r="5"/><path d="M12 17v4M15.5 8.5L19 5M15 5h4v4"/>',
+    arrive: '<circle cx="12" cy="10" r="3"/><path d="M12 2a8 8 0 0 0-8 8c0 5.4 8 12 8 12s8-6.6 8-12a8 8 0 0 0-8-8z"/>'
+  };
+
+  const NAV_VOICE_SVG_ON =
+    '<path d="M11 5L6 9H2v6h4l5 4V5zM15.54 8.46a5 5 0 0 1 0 7.07M19.07 4.93a10 10 0 0 1 0 14.14"/>';
+  const NAV_VOICE_SVG_OFF =
+    '<path d="M11 5L6 9H2v6h4l5 4V5zM23 9l-6 6M17 9l6 6"/>';
+
+  function getActiveAccentColor() {
+    return (
+      getComputedStyle(document.documentElement)
+        .getPropertyValue('--accent')
+        .trim() || '#38bdf8'
+    );
+  }
+
+  function formatNavDistanceShort(meters) {
+    if (!Number.isFinite(meters) || meters < 0) return '-- m';
+    if (meters < 1000) {
+      const rounded = meters < 100 ? Math.round(meters / 10) * 10 : Math.round(meters / 50) * 50;
+      return `${Math.max(10, rounded)} m`;
+    }
+    const km = meters / 1000;
+    return `${km < 10 ? km.toFixed(1) : Math.round(km)} km`;
+  }
+
+  function formatNavDurationTR(seconds) {
+    if (!Number.isFinite(seconds) || seconds < 0) return '-- dk';
+    const totalMins = Math.max(1, Math.round(seconds / 60));
+    if (totalMins < 60) return `${totalMins} dk`;
+    const hours = Math.floor(totalMins / 60);
+    const mins = totalMins % 60;
+    return mins > 0 ? `${hours} sa ${mins} dk` : `${hours} sa`;
+  }
+
+  function formatNavEta(seconds) {
+    if (!Number.isFinite(seconds) || seconds < 0) return '--:--';
+    const etaDate = new Date(Date.now() + seconds * 1000);
+    return `${pad2(etaDate.getHours())}:${pad2(etaDate.getMinutes())}`;
+  }
+
+  function describeOsrmStepTR(step) {
+    const type = step.type || '';
+    const mod = step.modifier || '';
+
+    if (type === 'arrive') {
+      return { icon: 'arrive', action: 'Hedefe ulaştınız', shortAction: 'Hedef' };
+    }
+    if (type === 'roundabout' || type === 'rotary' || type === 'roundabout turn') {
+      const exitText = step.exit
+        ? `kavşaktan ${step.exit}. çıkıştan çıkın`
+        : 'kavşaktan dönün';
+      return {
+        icon: 'roundabout',
+        action: exitText,
+        shortAction: step.exit ? `Kavşak ${step.exit}. çıkış` : 'Kavşak'
+      };
+    }
+    if (mod === 'uturn') {
+      return { icon: 'uturn', action: 'U dönüşü yapın', shortAction: 'U dönüşü' };
+    }
+    if (mod === 'right' || mod === 'sharp right') {
+      return { icon: 'right', action: 'sağa dönün', shortAction: 'Sağa dönün' };
+    }
+    if (mod === 'left' || mod === 'sharp left') {
+      return { icon: 'left', action: 'sola dönün', shortAction: 'Sola dönün' };
+    }
+    if (mod === 'slight right') {
+      return {
+        icon: 'slightRight',
+        action: 'hafif sağa devam edin',
+        shortAction: 'Hafif sağa'
+      };
+    }
+    if (mod === 'slight left') {
+      return {
+        icon: 'slightLeft',
+        action: 'hafif sola devam edin',
+        shortAction: 'Hafif sola'
+      };
+    }
+    return {
+      icon: 'straight',
+      action: 'düz devam edin',
+      shortAction: 'Düz devam'
+    };
+  }
+
+  function speakNavTR(text) {
+    if (!navVoiceEnabled || !text) return;
+    if (
+      typeof window === 'undefined' ||
+      !('speechSynthesis' in window) ||
+      typeof SpeechSynthesisUtterance !== 'function'
+    ) {
+      return;
+    }
+
+    try {
+      window.speechSynthesis.cancel();
+      const utterance = new SpeechSynthesisUtterance(text);
+      utterance.lang = 'tr-TR';
+      utterance.rate = 1.02;
+      window.speechSynthesis.speak(utterance);
+    } catch (_) {
+      // Ses sentezleyici engellenirse sessizce geç
+    }
+  }
+
+  function updateNavVoiceButton() {
+    if (!btnNavVoice) return;
+    btnNavVoice.setAttribute('aria-pressed', String(navVoiceEnabled));
+    if (navVoiceIconEl) {
+      navVoiceIconEl.innerHTML = navVoiceEnabled
+        ? NAV_VOICE_SVG_ON
+        : NAV_VOICE_SVG_OFF;
+    }
+  }
+
+  function showNavMapStatus(message) {
+    if (!navMapStatusEl) return;
+    if (!message) {
+      navMapStatusEl.hidden = true;
+      navMapStatusEl.textContent = '';
+      return;
+    }
+    navMapStatusEl.textContent = message;
+    navMapStatusEl.hidden = false;
+  }
+
+  function buildVehicleMarkerHtml(headingDeg) {
+    const accent = getActiveAccentColor();
+    const rot = Number.isFinite(headingDeg) ? headingDeg : 0;
+    return (
+      `<div class="nav-vehicle-arrow" style="transform:rotate(${rot.toFixed(1)}deg)">` +
+        `<svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true">` +
+          `<circle cx="14" cy="14" r="12" fill="rgba(0,0,0,0.75)" stroke="${accent}" stroke-width="2"/>` +
+          `<path d="M14 5L20 20L14 16.8L8 20Z" fill="${accent}" stroke="#ffffff" stroke-width="1.2" stroke-linejoin="round"/>` +
+        `</svg>` +
+      `</div>`
+    );
+  }
+
+  function switchToOsmDarkFallback() {
+    if (!navMap || navUsingOsmFallback || typeof L === 'undefined') return;
+    navUsingOsmFallback = true;
+    if (navTileLayer) {
+      navMap.removeLayer(navTileLayer);
+    }
+    if (navMapEl) navMapEl.classList.add('nav-map-osm-dark');
+    navTileLayer = L.tileLayer(
+      'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+      {
+        maxZoom: 19,
+        attribution: '&copy; OpenStreetMap'
+      }
+    ).addTo(navMap);
+  }
+
+  function initNavMapIfNeeded() {
+    if (navMap || !navMapEl) return Boolean(navMap);
+
+    if (typeof L === 'undefined') {
+      showNavMapStatus(
+        'Harita kütüphanesi yüklenemedi. İnternet bağlantınızı kontrol edin.'
+      );
+      return false;
+    }
+
+    const startLat = lastCoords ? lastCoords.lat : 39.0;
+    const startLon = lastCoords ? lastCoords.lon : 35.0;
+    const startZoom = lastCoords ? 15 : 6;
+
+    navMap = L.map(navMapEl, {
+      center: [startLat, startLon],
+      zoom: startZoom,
+      zoomControl: false,
+      attributionControl: true
+    });
+
+    navTileErrorCount = 0;
+    navUsingOsmFallback = false;
+    navTileLayer = L.tileLayer(
+      'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
+      {
+        subdomains: 'abcd',
+        maxZoom: 19,
+        attribution: '&copy; OpenStreetMap &copy; CARTO'
+      }
+    ).addTo(navMap);
+
+    navTileLayer.on('tileerror', () => {
+      navTileErrorCount += 1;
+      if (!navigator.onLine) {
+        showNavMapStatus(
+          'İnternet bağlantısı yok. Harita karoları ve rota için bağlantı gerekli.'
+        );
+      } else if (navTileErrorCount >= 4 && !navUsingOsmFallback) {
+        switchToOsmDarkFallback();
+      }
+    });
+
+    navMap.on('dragstart', () => {
+      navFollowUser = false;
+      if (btnNavRecenter) btnNavRecenter.hidden = false;
+    });
+
+    navMap.on('click', (e) => {
+      if (!e || !e.latlng) return;
+      if (navActive) return; // Aktif sürüşte yanlışlıkla dokunmayla rotayı bozma
+      const { lat, lng } = e.latlng;
+      const label = `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
+      if (navDestInputEl) navDestInputEl.value = label;
+      if (btnNavClearSearch) btnNavClearSearch.hidden = false;
+      hideNavSearchResults();
+      startNavigationTo(lat, lng, 'Haritada Seçilen Nokta');
+    });
+
+    if (lastCoords) {
+      updateNavVehicleMarker(lastCoords.lat, lastCoords.lon);
+    }
+
+    return true;
+  }
+
+  function updateNavVehicleMarker(lat, lon) {
+    if (!navMap || typeof L === 'undefined') return;
+    const heading = lastValidHeading !== null ? lastValidHeading : 0;
+
+    if (!navVehicleMarker) {
+      navVehicleMarker = L.marker([lat, lon], {
+        icon: L.divIcon({
+          className: 'nav-vehicle-marker',
+          html: buildVehicleMarkerHtml(heading),
+          iconSize: [30, 30],
+          iconAnchor: [15, 15]
+        }),
+        zIndexOffset: 500
+      }).addTo(navMap);
+    } else {
+      navVehicleMarker.setLatLng([lat, lon]);
+      const el = navVehicleMarker.getElement();
+      const arrow = el ? el.querySelector('.nav-vehicle-arrow') : null;
+      if (arrow) {
+        arrow.style.transform = `rotate(${heading.toFixed(1)}deg)`;
+      }
+    }
+
+    if (navFollowUser && navPageOpen) {
+      const targetZoom = navActive ? Math.max(navMap.getZoom(), 16) : Math.max(navMap.getZoom(), 15);
+      navMap.setView([lat, lon], targetZoom, { animate: true });
+    }
+  }
+
+  function refreshNavThemeColors() {
+    const accent = getActiveAccentColor();
+    if (navRouteLine) navRouteLine.setStyle({ color: accent });
+    if (navRouteGlow) navRouteGlow.setStyle({ color: accent });
+    if (navVehicleMarker && lastCoords) {
+      const heading = lastValidHeading !== null ? lastValidHeading : 0;
+      navVehicleMarker.setIcon(
+        L.divIcon({
+          className: 'nav-vehicle-marker',
+          html: buildVehicleMarkerHtml(heading),
+          iconSize: [30, 30],
+          iconAnchor: [15, 15]
+        })
+      );
+    }
+  }
+
+  function drawNavRouteOnMap(coords, dest) {
+    if (!navMap || typeof L === 'undefined') return;
+
+    if (navRouteGlow) {
+      navMap.removeLayer(navRouteGlow);
+      navRouteGlow = null;
+    }
+    if (navRouteLine) {
+      navMap.removeLayer(navRouteLine);
+      navRouteLine = null;
+    }
+    if (navDestMarker) {
+      navMap.removeLayer(navDestMarker);
+      navDestMarker = null;
+    }
+
+    const accent = getActiveAccentColor();
+
+    if (Array.isArray(coords) && coords.length >= 2) {
+      navRouteGlow = L.polyline(coords, {
+        color: accent,
+        weight: 10,
+        opacity: 0.22,
+        lineCap: 'round',
+        lineJoin: 'round'
+      }).addTo(navMap);
+
+      navRouteLine = L.polyline(coords, {
+        color: accent,
+        weight: 5,
+        opacity: 0.94,
+        lineCap: 'round',
+        lineJoin: 'round'
+      }).addTo(navMap);
+    }
+
+    if (dest) {
+      navDestMarker = L.marker([dest.lat, dest.lon], {
+        icon: L.divIcon({
+          className: 'nav-dest-marker',
+          html: '<div class="nav-dest-pin"></div>',
+          iconSize: [22, 22],
+          iconAnchor: [11, 11]
+        }),
+        zIndexOffset: 400
+      }).addTo(navMap);
+    }
+  }
+
+  function distancePointToSegmentMeters(lat, lon, lat1, lon1, lat2, lon2) {
+    const avgLatRad = (((lat1 + lat2) / 2) * Math.PI) / 180;
+    const mPerDegLat = 111320;
+    const mPerDegLon = 111320 * Math.cos(avgLatRad);
+
+    const px = (lon - lon1) * mPerDegLon;
+    const py = (lat - lat1) * mPerDegLat;
+    const dx = (lon2 - lon1) * mPerDegLon;
+    const dy = (lat2 - lat1) * mPerDegLat;
+
+    const lenSq = dx * dx + dy * dy;
+    let t = 0;
+    if (lenSq > 0) {
+      t = Math.max(0, Math.min(1, (px * dx + py * dy) / lenSq));
+    }
+    const projX = t * dx;
+    const projY = t * dy;
+    return Math.hypot(px - projX, py - projY);
+  }
+
+  function distanceToPolylineMeters(lat, lon, polyline) {
+    if (!Array.isArray(polyline) || polyline.length < 2) return 0;
+    let minDist = Infinity;
+    for (let i = 0; i < polyline.length - 1; i++) {
+      const a = polyline[i];
+      const b = polyline[i + 1];
+      const d = distancePointToSegmentMeters(lat, lon, a[0], a[1], b[0], b[1]);
+      if (d < minDist) minDist = d;
+    }
+    return minDist;
+  }
+
+  function updateNavGuidanceUI(lat, lon, accuracy) {
+    if (!navActive || navSteps.length === 0) {
+      if (navMiniBannerEl) navMiniBannerEl.hidden = true;
+      if (btnNav) btnNav.classList.remove('is-active');
+      return;
+    }
+
+    if (btnNav) btnNav.classList.add('is-active');
+
+    let step = navSteps[navCurrentStepIndex];
+    let distToStep = haversineMeters(lat, lon, step.lat, step.lon);
+
+    // Adım tamamlandıysa (< 35 m) sıradaki manevraya geç
+    while (
+      distToStep < NAV_STEP_ARRIVE_M &&
+      navCurrentStepIndex < navSteps.length - 1
+    ) {
+      navCurrentStepIndex += 1;
+      step = navSteps[navCurrentStepIndex];
+      distToStep = haversineMeters(lat, lon, step.lat, step.lon);
+    }
+
+    const desc = describeOsrmStepTR(step);
+    const svgPath = NAV_MANEUVER_SVG[desc.icon] || NAV_MANEUVER_SVG.straight;
+    const isFinalStep =
+      step.type === 'arrive' || navCurrentStepIndex === navSteps.length - 1;
+
+    // Kalan toplam mesafe ve süre
+    let totalRemDist = distToStep;
+    let totalRemDur =
+      step.distance > 0
+        ? (Math.min(distToStep, step.distance) / step.distance) * step.duration
+        : 0;
+    for (let i = navCurrentStepIndex + 1; i < navSteps.length; i++) {
+      totalRemDist += navSteps[i].distance;
+      totalRemDur += navSteps[i].duration;
+    }
+
+    const distShort = formatNavDistanceShort(distToStep);
+    const roadLabel =
+      step.name || (navDestination ? navDestination.name : 'Rota');
+
+    let primaryText;
+    let miniText;
+    if (isFinalStep && distToStep < NAV_STEP_ARRIVE_M) {
+      primaryText = 'Hedefe ulaştınız';
+      miniText = `Hedefe ulaştınız · ${roadLabel}`;
+      if (!step.spokenArrive) {
+        step.spokenArrive = true;
+        speakNavTR('Hedefe ulaştınız');
+      }
+    } else {
+      primaryText =
+        step.type === 'arrive'
+          ? `${distShort} sonra hedefe ulaşacaksınız`
+          : `${distShort} sonra ${desc.action}`;
+      miniText = step.name
+        ? `${desc.shortAction} · ${step.name}`
+        : desc.shortAction;
+
+      // Sesli yaklaşma eşikleri (~300 m ve ~80 m)
+      if (!step.spoken300 && distToStep <= 320 && distToStep > 120) {
+        step.spoken300 = true;
+        speakNavTR(
+          step.type === 'arrive'
+            ? '300 metre sonra hedefe ulaşacaksınız'
+            : `300 metre sonra ${desc.action}`
+        );
+      } else if (!step.spoken80 && distToStep <= 95) {
+        step.spoken80 = true;
+        speakNavTR(
+          step.type === 'arrive'
+            ? '80 metre sonra hedefe ulaşacaksınız'
+            : `80 metre sonra ${desc.action}`
+        );
+      }
+    }
+
+    // Navigasyon sayfası adım kartı ve alt özet
+    if (navTurnSvgEl) navTurnSvgEl.innerHTML = svgPath;
+    if (navTurnPrimaryEl) navTurnPrimaryEl.textContent = primaryText;
+    if (navTurnRoadEl) navTurnRoadEl.textContent = roadLabel;
+    if (navRemDistEl) navRemDistEl.textContent = formatNavDistanceShort(totalRemDist);
+    if (navRemTimeEl) navRemTimeEl.textContent = formatNavDurationTR(totalRemDur);
+    if (navEtaEl) navEtaEl.textContent = formatNavEta(totalRemDur);
+
+    // Kokpit mini rota şeridi
+    if (navMiniIconEl) navMiniIconEl.innerHTML = svgPath;
+    if (navMiniDistEl) {
+      navMiniDistEl.textContent =
+        isFinalStep && distToStep < NAV_STEP_ARRIVE_M ? 'VARILDI' : distShort;
+    }
+    if (navMiniTextEl) navMiniTextEl.textContent = miniText;
+    if (navMiniBannerEl) navMiniBannerEl.hidden = false;
+
+    // Rotadan sapma kontrolü (> 60 m, en az 10 sn aralıkla otomatik yeniden rotalama)
+    const hasGoodAcc =
+      typeof accuracy === 'number' &&
+      Number.isFinite(accuracy) &&
+      accuracy < TRIP_MAX_ACCURACY_M;
+    const now = Date.now();
+    if (
+      hasGoodAcc &&
+      !navIsRouting &&
+      navigator.onLine &&
+      navDestination &&
+      navRouteCoords.length >= 2 &&
+      now - navLastRerouteTime >= NAV_REROUTE_COOLDOWN_MS &&
+      !(isFinalStep && distToStep < NAV_STEP_ARRIVE_M)
+    ) {
+      const offDist = distanceToPolylineMeters(lat, lon, navRouteCoords);
+      if (offDist > NAV_OFF_ROUTE_M) {
+        navLastRerouteTime = now;
+        speakNavTR('Rota yeniden hesaplanıyor');
+        calculateOsrmRoute(lat, lon, navDestination, true);
+      }
+    }
+  }
+
+  async function calculateOsrmRoute(fromLat, fromLon, dest, isReroute = false) {
+    if (!navigator.onLine) {
+      showNavMapStatus(
+        'İnternet bağlantısı yok. Rota hesaplamak için bağlantı gerekli.'
+      );
+      return;
+    }
+
+    navIsRouting = true;
+    showNavMapStatus(
+      isReroute ? 'Rota yeniden hesaplanıyor...' : 'Rota hesaplanıyor...'
+    );
+
+    try {
+      const url =
+        `https://router.project-osrm.org/route/v1/driving/` +
+        `${encodeURIComponent(fromLon)},${encodeURIComponent(fromLat)};` +
+        `${encodeURIComponent(dest.lon)},${encodeURIComponent(dest.lat)}` +
+        `?overview=full&geometries=geojson&steps=true`;
+
+      const data = await fetchJsonWithTimeout(url, 10000);
+      const route = data?.routes?.[0];
+      const leg = route?.legs?.[0];
+      const rawCoords = route?.geometry?.coordinates;
+
+      if (!route || !leg || !Array.isArray(rawCoords) || rawCoords.length < 2) {
+        throw new Error('Rota bulunamadı');
+      }
+
+      navRouteCoords = rawCoords.map((pair) => [pair[1], pair[0]]);
+      navSteps = (Array.isArray(leg.steps) ? leg.steps : []).map((st) => ({
+        lat: st.maneuver?.location?.[1] ?? dest.lat,
+        lon: st.maneuver?.location?.[0] ?? dest.lon,
+        distance: typeof st.distance === 'number' ? st.distance : 0,
+        duration: typeof st.duration === 'number' ? st.duration : 0,
+        type: st.maneuver?.type || '',
+        modifier: st.maneuver?.modifier || '',
+        exit: st.maneuver?.exit || null,
+        name: st.name || '',
+        spoken300: false,
+        spoken80: false,
+        spokenArrive: false
+      }));
+
+      if (navSteps.length === 0) {
+        navSteps.push({
+          lat: dest.lat,
+          lon: dest.lon,
+          distance: route.distance || 0,
+          duration: route.duration || 0,
+          type: 'arrive',
+          modifier: '',
+          exit: null,
+          name: dest.name,
+          spoken300: false,
+          spoken80: false,
+          spokenArrive: false
+        });
+      }
+
+      navDestination = dest;
+      navActive = true;
+      navCurrentStepIndex = navSteps.length > 1 ? 1 : 0;
+      navFollowUser = true;
+      if (btnNavRecenter) btnNavRecenter.hidden = true;
+
+      if (navSearchCardEl) navSearchCardEl.hidden = true;
+      if (navTurnCardEl) navTurnCardEl.hidden = false;
+      if (navBottomPanelEl) navBottomPanelEl.hidden = false;
+      showNavMapStatus('');
+
+      drawNavRouteOnMap(navRouteCoords, dest);
+      updateNavVehicleMarker(fromLat, fromLon);
+
+      if (!isReroute && navMap && navRouteLine) {
+        navMap.fitBounds(navRouteLine.getBounds(), { padding: [36, 36] });
+        setTimeout(() => {
+          if (navMap && navPageOpen && navActive && lastCoords && navFollowUser) {
+            navMap.setView([lastCoords.lat, lastCoords.lon], 16, {
+              animate: true
+            });
+          }
+        }, 1600);
+      }
+
+      updateNavGuidanceUI(fromLat, fromLon, 10);
+
+      if (!isReroute) {
+        const firstStep = navSteps[navCurrentStepIndex];
+        const firstDesc = describeOsrmStepTR(firstStep);
+        speakNavTR(`Rota başlatıldı. ${firstDesc.action}`);
+      }
+    } catch (_) {
+      showNavMapStatus(
+        'Rota servisine ulaşılamadı. Bağlantınızı kontrol edip tekrar deneyin.'
+      );
+    } finally {
+      navIsRouting = false;
+    }
+  }
+
+  function startNavigationTo(lat, lon, name) {
+    if (!lastCoords) {
+      showNavMapStatus(
+        'Mevcut GPS konumunuz henüz alınamadı. Açık alanda birkaç saniye bekleyin.'
+      );
+      return;
+    }
+    navLastRerouteTime = Date.now();
+    calculateOsrmRoute(lastCoords.lat, lastCoords.lon, { lat, lon, name }, false);
+  }
+
+  function stopNavigation() {
+    navActive = false;
+    navDestination = null;
+    navRouteCoords = [];
+    navSteps = [];
+    navCurrentStepIndex = 0;
+
+    if (navMap) {
+      if (navRouteGlow) {
+        navMap.removeLayer(navRouteGlow);
+        navRouteGlow = null;
+      }
+      if (navRouteLine) {
+        navMap.removeLayer(navRouteLine);
+        navRouteLine = null;
+      }
+      if (navDestMarker) {
+        navMap.removeLayer(navDestMarker);
+        navDestMarker = null;
+      }
+    }
+
+    if (navSearchCardEl) navSearchCardEl.hidden = false;
+    if (navTurnCardEl) navTurnCardEl.hidden = true;
+    if (navBottomPanelEl) navBottomPanelEl.hidden = true;
+    if (navMiniBannerEl) navMiniBannerEl.hidden = true;
+    if (btnNav) btnNav.classList.remove('is-active');
+    showNavMapStatus('');
+
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch (_) {
+        // Sessizce geç
+      }
+    }
+
+    if (navMap && navPageOpen) {
+      setTimeout(() => navMap && navMap.invalidateSize(), 120);
+    }
+  }
+
+  function hideNavSearchResults() {
+    if (navSearchResultsEl) {
+      navSearchResultsEl.hidden = true;
+      navSearchResultsEl.innerHTML = '';
+    }
+  }
+
+  async function searchNominatimPlaces(query) {
+    if (!navSearchResultsEl) return;
+
+    if (!navigator.onLine) {
+      navSearchResultsEl.innerHTML =
+        '<div class="np-result-empty">Çevrimdışı modda adres araması yapılamıyor.</div>';
+      navSearchResultsEl.hidden = false;
+      return;
+    }
+
+    if (navSearchAbortController) {
+      navSearchAbortController.abort();
+    }
+    navSearchAbortController = new AbortController();
+
+    navSearchResultsEl.innerHTML =
+      '<div class="np-result-empty">Aranıyor...</div>';
+    navSearchResultsEl.hidden = false;
+
+    try {
+      const url =
+        `https://nominatim.openstreetmap.org/search` +
+        `?format=json&accept-language=tr&limit=5&q=${encodeURIComponent(query)}`;
+
+      const resp = await fetch(url, {
+        signal: navSearchAbortController.signal,
+        headers: { Accept: 'application/json' }
+      });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const items = await resp.json();
+
+      if (!Array.isArray(items) || items.length === 0) {
+        navSearchResultsEl.innerHTML =
+          '<div class="np-result-empty">Sonuç bulunamadı.</div>';
+        navSearchResultsEl.hidden = false;
+        return;
+      }
+
+      navSearchResultsEl.innerHTML = items
+        .map((item) => {
+          const full = item.display_name || '';
+          const parts = full.split(',');
+          const title = (parts[0] || full).trim();
+          const sub = parts.slice(1, 4).join(',').trim();
+          return (
+            `<button type="button" class="np-result-item" data-lat="${escapeHtml(item.lat)}" data-lon="${escapeHtml(item.lon)}" data-name="${escapeHtml(title)}">` +
+              `<span class="np-result-title">${escapeHtml(title)}</span>` +
+              `<span class="np-result-sub">${escapeHtml(sub)}</span>` +
+            `</button>`
+          );
+        })
+        .join('');
+      navSearchResultsEl.hidden = false;
+    } catch (err) {
+      if (err && err.name === 'AbortError') return;
+      navSearchResultsEl.innerHTML =
+        '<div class="np-result-empty">Arama servisine ulaşılamadı.</div>';
+      navSearchResultsEl.hidden = false;
+    }
+  }
+
+  function openNavPage() {
+    if (!navPageEl || navPageOpen) return;
+
+    if (elevModalOpen) closeElevationModal();
+    if (tripsPageOpen) closeTripsPage(false);
+    if (weatherPageOpen) closeWeatherPage(false);
+
+    navPageOpen = true;
+    navPageEl.classList.add('is-open');
+    navPageEl.setAttribute('aria-hidden', 'false');
+
+    try {
+      window.history.pushState({ telemetrixView: 'nav' }, '');
+      navHistoryPushed = true;
+    } catch (_) {
+      navHistoryPushed = false;
+    }
+
+    if (navOriginTextEl) {
+      navOriginTextEl.textContent = lastKnownLocation
+        ? `Mevcut Konumum · ${lastKnownLocation}`
+        : 'Mevcut Konumum';
+    }
+
+    if (!navigator.onLine) {
+      showNavMapStatus(
+        'İnternet bağlantısı yok. Çevrimdışı hız ve günlük takibi çalışmaya devam eder.'
+      );
+    } else if (!navIsRouting) {
+      showNavMapStatus('');
+    }
+
+    requestAnimationFrame(() => {
+      if (initNavMapIfNeeded()) {
+        navMap.invalidateSize();
+        setTimeout(() => {
+          if (navMap && navPageOpen) {
+            navMap.invalidateSize();
+            if (lastCoords && navFollowUser) {
+              updateNavVehicleMarker(lastCoords.lat, lastCoords.lon);
+            }
+          }
+        }, 280);
+      }
+    });
+  }
+
+  function closeNavPage(fromPopState = false) {
+    if (!navPageEl || !navPageOpen) return;
+
+    hideNavSearchResults();
+    navPageOpen = false;
+    navPageEl.classList.remove('is-open');
+    navPageEl.setAttribute('aria-hidden', 'true');
+
+    if (!fromPopState && navHistoryPushed) {
+      navHistoryPushed = false;
+      try {
+        window.history.back();
+      } catch (_) {
+        // Sessizce geç
+      }
+    } else if (fromPopState) {
+      navHistoryPushed = false;
+    }
+  }
+
+  function setupNavigation() {
+    try {
+      const savedVoice = window.localStorage.getItem(NAV_VOICE_STORAGE_KEY);
+      if (savedVoice === 'false') navVoiceEnabled = false;
+    } catch (_) {
+      // Varsayılan açık
+    }
+    updateNavVoiceButton();
+
+    if (btnNav) btnNav.addEventListener('click', openNavPage);
+    if (navMiniBannerEl) navMiniBannerEl.addEventListener('click', openNavPage);
+    if (btnNavBack) btnNavBack.addEventListener('click', () => closeNavPage(false));
+
+    if (btnNavVoice) {
+      btnNavVoice.addEventListener('click', () => {
+        navVoiceEnabled = !navVoiceEnabled;
+        updateNavVoiceButton();
+        try {
+          window.localStorage.setItem(NAV_VOICE_STORAGE_KEY, String(navVoiceEnabled));
+        } catch (_) {
+          // Sessizce geç
+        }
+        if (navVoiceEnabled) {
+          speakNavTR('Sesli yönlendirme açıldı');
+        } else if ('speechSynthesis' in window) {
+          try {
+            window.speechSynthesis.cancel();
+          } catch (_) {
+            // Sessizce geç
+          }
+        }
+      });
+    }
+
+    if (navDestInputEl) {
+      navDestInputEl.addEventListener('input', () => {
+        const q = navDestInputEl.value.trim();
+        if (btnNavClearSearch) btnNavClearSearch.hidden = q.length === 0;
+        if (navSearchDebounceTimer) clearTimeout(navSearchDebounceTimer);
+        if (q.length < 3) {
+          hideNavSearchResults();
+          return;
+        }
+        navSearchDebounceTimer = setTimeout(() => {
+          searchNominatimPlaces(q);
+        }, NAV_SEARCH_DEBOUNCE_MS);
+      });
+    }
+
+    if (btnNavClearSearch) {
+      btnNavClearSearch.addEventListener('click', () => {
+        if (navDestInputEl) {
+          navDestInputEl.value = '';
+          navDestInputEl.focus();
+        }
+        btnNavClearSearch.hidden = true;
+        hideNavSearchResults();
+      });
+    }
+
+    if (navSearchResultsEl) {
+      navSearchResultsEl.addEventListener('click', (e) => {
+        const item = e.target.closest('.np-result-item');
+        if (!item) return;
+        const lat = Number.parseFloat(item.dataset.lat);
+        const lon = Number.parseFloat(item.dataset.lon);
+        const name = item.dataset.name || 'Hedef';
+        if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
+        if (navDestInputEl) navDestInputEl.value = name;
+        if (btnNavClearSearch) btnNavClearSearch.hidden = false;
+        hideNavSearchResults();
+        startNavigationTo(lat, lon, name);
+      });
+    }
+
+    if (btnNavRecenter) {
+      btnNavRecenter.addEventListener('click', () => {
+        navFollowUser = true;
+        btnNavRecenter.hidden = true;
+        if (navMap && lastCoords) {
+          navMap.setView([lastCoords.lat, lastCoords.lon], Math.max(navMap.getZoom(), 16), {
+            animate: true
+          });
+        }
+      });
+    }
+
+    if (btnNavStop) {
+      btnNavStop.addEventListener('click', stopNavigation);
+    }
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && navPageOpen) {
+        closeNavPage(false);
+      }
+    });
+
+    window.addEventListener('resize', () => {
+      if (navMap && navPageOpen) {
+        navMap.invalidateSize();
+      }
+    });
+  }
+
   // ===== Dijital Kadran Yayı (SVG Arc Gauge) =====
   function initSpeedGauge() {
     if (!speedGaugeProgressEl) return;
@@ -2986,6 +3916,7 @@
         : 0;
     const speedKmh = computeSpeedKmh(speed);
     speedValueEl.textContent = String(speedKmh);
+    if (navSpeedValEl) navSpeedValEl.textContent = String(speedKmh);
     updateSpeedGauge(speedKmh);
 
     // 0–100 Performans Ölçer güncelleme
@@ -3016,6 +3947,14 @@
 
     // Gizli buzlanma & geçit uyarısı güncelleme
     updateIceWarning();
+
+    // Uygulama içi navigasyon harita ve adım takibi
+    if (navMap) {
+      updateNavVehicleMarker(latitude, longitude);
+    }
+    if (navActive) {
+      updateNavGuidanceUI(latitude, longitude, accuracy);
+    }
 
     // GPS Doğruluğu
     if (typeof accuracy === 'number' && Number.isFinite(accuracy)) {
@@ -3248,11 +4187,19 @@
     window.addEventListener('offline', () => {
       updateOnlineIndicator(true);
       if (weatherPageOpen) renderWeatherPage();
+      if (navPageOpen) {
+        showNavMapStatus(
+          'İnternet bağlantısı kesildi. Çevrimdışı hız ve günlük takibi çalışmaya devam eder.'
+        );
+      }
     });
 
     window.addEventListener('online', () => {
       updateOnlineIndicator(false);
       if (weatherPageOpen) renderWeatherPage();
+      if (navPageOpen && !navIsRouting) {
+        showNavMapStatus('');
+      }
       if (lastCoords) {
         maybeUpdateLocationName(lastCoords.lat, lastCoords.lon, true);
         maybeUpdateWeather(lastCoords.lat, lastCoords.lon, !lastKnownWeather);
@@ -3265,6 +4212,8 @@
     window.addEventListener('popstate', () => {
       if (elevFsOpen) {
         closeElevationFullscreen(true);
+      } else if (navPageOpen) {
+        closeNavPage(true);
       } else if (tripsPageOpen) {
         closeTripsPage(true);
       } else if (weatherPageOpen) {
@@ -3275,6 +4224,7 @@
     setupThemeSwitcher();
     initSpeedGauge();
     setupElevationProfile();
+    setupNavigation();
     setupTripsPage();
     setupWeatherPage();
     startClockAndTripTicker();

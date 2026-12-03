@@ -1,4 +1,4 @@
-const CACHE_NAME = 'telemetrix-v22';
+const CACHE_NAME = 'telemetrix-v23';
 
 const APP_SHELL_ASSETS = [
   './',
@@ -43,10 +43,13 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url);
 
-  // Dış API isteklerini (ters coğrafi kodlama, Open-Meteo hava durumu vb.) önbelleğe alma
+  // Dış API, dinamik harita karoları (CARTO/OSM), Nominatim ve OSRM isteklerini önbelleğe alma
   if (
     url.origin !== self.location.origin ||
-    url.hostname === 'api.open-meteo.com'
+    url.hostname === 'api.open-meteo.com' ||
+    url.hostname.endsWith('basemaps.cartocdn.com') ||
+    url.hostname.endsWith('openstreetmap.org') ||
+    url.hostname === 'router.project-osrm.org'
   ) {
     return;
   }
