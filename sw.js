@@ -3,8 +3,8 @@ const CACHE_NAME = 'telemetrix-v24';
 const APP_SHELL_ASSETS = [
   './',
   './index.html',
-  './style.css',
-  './app.js',
+  './style.css?v=24',
+  './app.js?v=24',
   './manifest.json',
   './icon.svg',
   './icon-192.png',
@@ -50,6 +50,24 @@ self.addEventListener('fetch', (event) => {
     url.hostname.endsWith('openstreetmap.org') ||
     url.hostname === 'router.project-osrm.org'
   ) {
+    return;
+  }
+
+  // HTML gezinti isteklerinde önce ağdan taze sürümü al, çevrimdışıysa önbelleğe dön
+  if (request.mode === 'navigate') {
+    event.respondWith(
+      fetch(request)
+        .then((networkResponse) => {
+          if (networkResponse && networkResponse.status === 200) {
+            const responseClone = networkResponse.clone();
+            caches.open(CACHE_NAME).then((cache) => {
+              cache.put('./index.html', responseClone);
+            });
+          }
+          return networkResponse;
+        })
+        .catch(() => caches.match('./index.html'))
+    );
     return;
   }
 
