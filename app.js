@@ -254,8 +254,6 @@
   let navVoiceEnabled = true;
   let navMap = null;
   let navTileLayer = null;
-  let navTileErrorCount = 0;
-  let navUsingOsmFallback = false;
   let navVehicleMarker = null;
   let navDestMarker = null;
   let navRouteLine = null;
@@ -2847,22 +2845,6 @@
     );
   }
 
-  function switchToOsmDarkFallback() {
-    if (!navMap || navUsingOsmFallback || typeof L === 'undefined') return;
-    navUsingOsmFallback = true;
-    if (navTileLayer) {
-      navMap.removeLayer(navTileLayer);
-    }
-    if (navMapEl) navMapEl.classList.add('nav-map-osm-dark');
-    navTileLayer = L.tileLayer(
-      'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-      {
-        maxZoom: 19,
-        attribution: '&copy; OpenStreetMap'
-      }
-    ).addTo(navMap);
-  }
-
   function initNavMapIfNeeded() {
     if (navMap || !navMapEl) return Boolean(navMap);
 
@@ -2884,25 +2866,19 @@
       attributionControl: true
     });
 
-    navTileErrorCount = 0;
-    navUsingOsmFallback = false;
     navTileLayer = L.tileLayer(
-      'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
+      'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
       {
-        subdomains: 'abcd',
         maxZoom: 19,
-        attribution: '&copy; OpenStreetMap &copy; CARTO'
+        attribution: '&copy; OpenStreetMap'
       }
     ).addTo(navMap);
 
     navTileLayer.on('tileerror', () => {
-      navTileErrorCount += 1;
       if (!navigator.onLine) {
         showNavMapStatus(
           'İnternet bağlantısı yok. Harita karoları ve rota için bağlantı gerekli.'
         );
-      } else if (navTileErrorCount >= 4 && !navUsingOsmFallback) {
-        switchToOsmDarkFallback();
       }
     });
 
