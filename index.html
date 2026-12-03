@@ -30,6 +30,14 @@
           <time class="clock-display" id="clock-display" aria-label="Saat">--:--</time>
 
           <div class="top-bar-pills">
+            <button type="button" class="trips-btn" id="trips-btn" aria-label="Yolculuk günlüğünü aç" title="Yolculuk Günlüğü">
+              <svg class="icon icon-outline" viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="6" cy="18" r="2.2"/>
+                <circle cx="18" cy="6" r="2.2"/>
+                <path d="M8.2 18H13a3 3 0 0 0 0-6h-2a3 3 0 0 1 0-6h4.8"/>
+              </svg>
+            </button>
+
             <button type="button" class="theme-btn" id="btn-theme" aria-label="Kokpit rengini değiştir" title="Tema: Buz Mavisi">
               <span class="theme-swatch" aria-hidden="true"></span>
             </button>
@@ -411,10 +419,10 @@
         <svg class="icon icon-outline" viewBox="0 0 24 24" aria-hidden="true">
           <path d="M19 12H5M12 19l-7-7 7-7"/>
         </svg>
-        <span>Özet</span>
+        <span id="efs-back-label">Özet</span>
       </button>
 
-      <div class="efs-title">Arazi Profili</div>
+      <div class="efs-title" id="efs-title">Arazi Profili</div>
 
       <div class="efs-net-pill">
         <span class="elev-stat elev-net" id="efs-net-diff" data-dir="neutral">-- m</span>
@@ -446,6 +454,153 @@
 
     <div class="efs-hint" id="efs-hint">Noktaları incelemek için grafik üzerinde parmağınızı kaydırın</div>
   </section>
+
+  <!-- Tam Ekran Yolculuk Günlüğü Sayfası -->
+  <section
+    class="trips-page"
+    id="trips-page"
+    role="dialog"
+    aria-modal="true"
+    aria-label="Yolculuk günlüğü"
+    aria-hidden="true"
+  >
+    <header class="tp-header">
+      <button type="button" class="wp-back-btn" id="btn-trips-back" aria-label="Kokpite dön">
+        <svg class="icon icon-outline" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M19 12H5M12 19l-7-7 7-7"/>
+        </svg>
+        <span>Kokpit</span>
+      </button>
+
+      <div class="tp-title">YOLCULUK GÜNLÜĞÜ</div>
+
+      <div class="tp-count-pill" id="trips-count-badge">0 kayıt</div>
+    </header>
+
+    <div class="tp-content" id="trips-content">
+      <!-- Aktif Sürüş Kaydetme Paneli -->
+      <div class="tp-save-bar">
+        <button type="button" class="tp-save-btn" id="btn-open-save-trip">
+          <svg class="icon icon-outline" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2zM17 21v-8H7v8M7 3v5h8"/>
+          </svg>
+          <span>MEVCUT SÜRÜŞÜ KAYDET</span>
+        </button>
+        <div class="tp-live-summary" id="tp-live-summary">Canlı oturum: 0.0 km · 00:00:00 · 0 nokta</div>
+        <div class="tp-feedback" id="trips-feedback" role="status" hidden></div>
+      </div>
+
+      <!-- Seçili Yolculuk Özet & Görsel Kartı -->
+      <div class="tp-detail-card" id="trip-detail-card" hidden>
+        <div class="tp-detail-header">
+          <h2 class="tp-detail-name" id="trip-detail-name">-</h2>
+          <span class="tp-detail-date" id="trip-detail-date">-</span>
+        </div>
+
+        <div class="tp-stats-grid">
+          <div class="tp-stat-box">
+            <span class="tp-stat-label">SÜRE</span>
+            <span class="tp-stat-val" id="trip-detail-duration">00:00:00</span>
+          </div>
+          <div class="tp-stat-box">
+            <span class="tp-stat-label">MESAFE</span>
+            <span class="tp-stat-val" id="trip-detail-distance">0.0 km</span>
+          </div>
+          <div class="tp-stat-box">
+            <span class="tp-stat-label">TIRMANIŞ</span>
+            <span class="tp-stat-val" id="trip-detail-climb">+0 m</span>
+          </div>
+          <div class="tp-stat-box">
+            <span class="tp-stat-label">ORT. HIZ</span>
+            <span class="tp-stat-val" id="trip-detail-avg">0 km/s</span>
+          </div>
+          <div class="tp-stat-box">
+            <span class="tp-stat-label">MAKS HIZ</span>
+            <span class="tp-stat-val" id="trip-detail-max">0 km/s</span>
+          </div>
+        </div>
+
+        <div class="tp-visuals-grid">
+          <div class="tp-visual-box">
+            <span class="tp-visual-label">ROTA İZİ</span>
+            <div class="tp-svg-wrap" id="trip-route-wrap">
+              <svg class="tp-svg" id="trip-route-svg" aria-label="Rota izi"></svg>
+            </div>
+          </div>
+
+          <div class="tp-visual-box">
+            <span class="tp-visual-label">ARAZİ PROFİLİ</span>
+            <div class="tp-svg-wrap" id="trip-elev-wrap">
+              <svg class="tp-svg" id="trip-elev-svg" aria-label="Yolculuk arazi profili"></svg>
+            </div>
+          </div>
+        </div>
+
+        <div class="tp-actions">
+          <button type="button" class="tp-action-btn tp-action-primary" id="btn-trip-gpx">
+            <svg class="icon icon-outline" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/>
+            </svg>
+            <span>GPX İNDİR</span>
+          </button>
+
+          <button type="button" class="tp-action-btn" id="btn-trip-inspect">
+            <svg class="icon icon-outline" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>
+            </svg>
+            <span>İNCELE</span>
+          </button>
+
+          <button type="button" class="tp-action-btn tp-action-danger" id="btn-trip-delete">
+            <svg class="icon icon-outline" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>
+            </svg>
+            <span>SİL</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Geçmiş Yolculuklar Listesi -->
+      <div class="tp-list-section">
+        <div class="wp-section-title">GEÇMİŞ YOLCULUKLAR</div>
+        <div class="tp-list" id="trips-list">
+          <div class="tp-empty-state">Henüz kaydedilmiş yolculuk yok. Aktif sürüşünüzü yukarıdaki butondan kaydedebilirsiniz.</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Yolculuk Kaydetme Modalı -->
+  <div class="tp-modal-backdrop" id="save-trip-modal" role="dialog" aria-modal="true" aria-labelledby="save-trip-modal-title" hidden>
+    <div class="tp-modal-card">
+      <h3 class="tp-modal-title" id="save-trip-modal-title">Yolculuğu Kaydet</h3>
+      <p class="tp-modal-sub" id="save-trip-modal-sub">0.0 km · 00:00:00</p>
+      <input
+        type="text"
+        class="tp-modal-input"
+        id="save-trip-name-input"
+        maxlength="64"
+        autocomplete="off"
+        placeholder="Yolculuk adı..."
+      >
+      <div class="tp-modal-actions">
+        <button type="button" class="tp-modal-btn" id="btn-cancel-save-trip">Vazgeç</button>
+        <button type="button" class="tp-modal-btn tp-modal-btn-confirm" id="btn-confirm-save-trip">Kaydet</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Yolculuk Silme Onay Modalı -->
+  <div class="tp-modal-backdrop" id="delete-trip-modal" role="dialog" aria-modal="true" aria-labelledby="delete-trip-modal-title" hidden>
+    <div class="tp-modal-card">
+      <h3 class="tp-modal-title" id="delete-trip-modal-title">Yolculuğu Sil</h3>
+      <p class="tp-modal-sub" id="delete-trip-modal-sub">Bu kayıt kalıcı olarak silinecek.</p>
+      <div class="tp-modal-actions">
+        <button type="button" class="tp-modal-btn" id="btn-cancel-delete-trip">Vazgeç</button>
+        <button type="button" class="tp-modal-btn tp-modal-btn-danger" id="btn-confirm-delete-trip">Sil</button>
+      </div>
+    </div>
+  </div>
 
   <script src="app.js" defer></script>
 </body>

@@ -9,6 +9,10 @@
   const PERF_TARGET_KMH = 100; // Hedef hız (100 km/s)
   const PERF_BEST_STORAGE_KEY = 'telemetrix_best_0_100_sec';
   const THEME_STORAGE_KEY = 'telemetrix_theme';
+  const TRIPS_STORAGE_KEY = 'telemetrix_saved_trips';
+  const SESSION_MIN_POINT_DIST_M = 8; // Oturum GPS izi için en az 8 m hareket
+  const SESSION_CLIMB_HYSTERESIS_M = 3; // Oturum toplam tırmanış gürültü eşiği
+  const SAVED_TRIP_MAX_POINTS = 1800; // localStorage güvenliği için nokta limiti
   const THEMES = [
     { id: 'blue', name: 'Buz Mavisi' },
     { id: 'amber', name: 'Kehribar' },
@@ -37,6 +41,7 @@
   // ===== DOM Referansları =====
   const appEl = document.getElementById('app');
   const clockDisplayEl = document.getElementById('clock-display');
+  const btnTrips = document.getElementById('trips-btn');
   const btnTheme = document.getElementById('btn-theme');
   const compassPillEl = document.getElementById('compass-pill');
   const compassArrowEl = document.getElementById('compass-arrow');
@@ -87,6 +92,8 @@
   const elevStatNetEl = document.getElementById('elev-stat-net');
   const elevFsPageEl = document.getElementById('elevation-fullscreen-page');
   const btnElevFsBack = document.getElementById('btn-elev-fs-back');
+  const efsBackLabelEl = document.getElementById('efs-back-label');
+  const efsTitleEl = document.getElementById('efs-title');
   const efsNetDiffEl = document.getElementById('efs-net-diff');
   const efsScrubBarEl = document.getElementById('efs-scrub-bar');
   const efsScrubTimeEl = document.getElementById('efs-scrub-time');
@@ -95,6 +102,38 @@
   const efsScrubSpeedEl = document.getElementById('efs-scrub-speed');
   const elevFsWrapEl = document.getElementById('elev-fs-wrap');
   const elevFsSvgEl = document.getElementById('elev-fs-svg');
+  const tripsPageEl = document.getElementById('trips-page');
+  const btnTripsBack = document.getElementById('btn-trips-back');
+  const tripsCountBadgeEl = document.getElementById('trips-count-badge');
+  const tripsContentEl = document.getElementById('trips-content');
+  const btnOpenSaveTrip = document.getElementById('btn-open-save-trip');
+  const tpLiveSummaryEl = document.getElementById('tp-live-summary');
+  const tripsFeedbackEl = document.getElementById('trips-feedback');
+  const tripDetailCardEl = document.getElementById('trip-detail-card');
+  const tripDetailNameEl = document.getElementById('trip-detail-name');
+  const tripDetailDateEl = document.getElementById('trip-detail-date');
+  const tripDetailDurationEl = document.getElementById('trip-detail-duration');
+  const tripDetailDistanceEl = document.getElementById('trip-detail-distance');
+  const tripDetailClimbEl = document.getElementById('trip-detail-climb');
+  const tripDetailAvgEl = document.getElementById('trip-detail-avg');
+  const tripDetailMaxEl = document.getElementById('trip-detail-max');
+  const tripRouteWrapEl = document.getElementById('trip-route-wrap');
+  const tripRouteSvgEl = document.getElementById('trip-route-svg');
+  const tripElevWrapEl = document.getElementById('trip-elev-wrap');
+  const tripElevSvgEl = document.getElementById('trip-elev-svg');
+  const btnTripGpx = document.getElementById('btn-trip-gpx');
+  const btnTripInspect = document.getElementById('btn-trip-inspect');
+  const btnTripDelete = document.getElementById('btn-trip-delete');
+  const tripsListEl = document.getElementById('trips-list');
+  const saveTripModalEl = document.getElementById('save-trip-modal');
+  const saveTripModalSubEl = document.getElementById('save-trip-modal-sub');
+  const saveTripNameInputEl = document.getElementById('save-trip-name-input');
+  const btnCancelSaveTrip = document.getElementById('btn-cancel-save-trip');
+  const btnConfirmSaveTrip = document.getElementById('btn-confirm-save-trip');
+  const deleteTripModalEl = document.getElementById('delete-trip-modal');
+  const deleteTripModalSubEl = document.getElementById('delete-trip-modal-sub');
+  const btnCancelDeleteTrip = document.getElementById('btn-cancel-delete-trip');
+  const btnConfirmDeleteTrip = document.getElementById('btn-confirm-delete-trip');
   const weatherPageEl = document.getElementById('weather-page');
   const btnWeatherBack = document.getElementById('btn-weather-back');
   const wpLocationEl = document.getElementById('wp-location');
@@ -157,9 +196,25 @@
   let elevModalOpen = false;
   let elevFsOpen = false;
   let elevFsHistoryPushed = false;
+  let inspectedTrip = null; // Geçmiş bir yolculuk tam ekran incelenirken dolu olur
   let fsRenderedPoints = [];
   let fsChartMetrics = { width: 320, height: 220, padTop: 22, padBottom: 26 };
   let fsScrubActive = false;
+
+  // Oturum içi GPS iz kaydı ve Yolculuk Günlüğü durumu
+  let activeSessionPoints = []; // { lat, lon, alt, speed, time, dist }
+  let activeSessionDistanceM = 0;
+  let activeSessionStartTime = null;
+  let activeSessionMaxSpeedKmh = 0;
+  let activeSessionTotalClimbM = 0;
+  let activeSessionClimbAnchorAlt = null;
+  let lastSessionGpsPoint = null;
+
+  let savedTrips = [];
+  let selectedTripId = null;
+  let tripsPageOpen = false;
+  let tripsHistoryPushed = false;
+  let tripsFeedbackTimer = null;
 
   let wakeLockSentinel = null;
   let wakeLockWanted = true;
@@ -976,12 +1031,6 @@
       });
     }
 
-    window.addEventListener('popstate', () => {
-      if (weatherPageOpen) {
-        closeWeatherPage(true);
-      }
-    });
-
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && weatherPageOpen) {
         closeWeatherPage(false);
@@ -1029,6 +1078,7 @@
         const nextTheme = THEMES[(currentThemeIndex + 1) % THEMES.length];
         applyTheme(nextTheme.id, true);
         renderElevationUI();
+        if (tripsPageOpen) renderSelectedTripCard();
       });
     }
   }
@@ -1139,25 +1189,36 @@
     ).padStart(2, '0')}`;
   }
 
-  function formatDiffSummary(altValue) {
-    if (startAltitude === null || !Number.isFinite(altValue)) {
+  function formatDiffSummary(altValue, refStartAlt = startAltitude) {
+    if (refStartAlt === null || !Number.isFinite(altValue)) {
       return { text: '-- m', dir: 'neutral' };
     }
-    const diff = Math.round(altValue) - startAltitude;
+    const diff = Math.round(altValue) - refStartAlt;
     if (diff > 0) return { text: `+${diff} m`, dir: 'positive' };
     if (diff < 0) return { text: `-${Math.abs(diff)} m`, dir: 'negative' };
     return { text: '0 m', dir: 'neutral' };
   }
 
-  function renderElevationSvg(svgEl, wrapEl, mode) {
+  function renderElevationSvg(
+    svgEl,
+    wrapEl,
+    mode,
+    customPoints = null,
+    customStartAlt = undefined
+  ) {
     if (!svgEl || !wrapEl) return;
 
     const isFullscreen = mode === 'fullscreen';
     const isModal = mode === 'modal';
     const isLarge = isModal || isFullscreen;
+    const sourcePoints = Array.isArray(customPoints)
+      ? customPoints
+      : elevationPoints;
+    const refStartAlt =
+      customStartAlt !== undefined ? customStartAlt : startAltitude;
 
     const width = Math.max(
-      160,
+      120,
       Math.round(wrapEl.clientWidth) || (isFullscreen ? 360 : isModal ? 420 : 320)
     );
     const height = Math.max(
@@ -1166,11 +1227,14 @@
     );
     svgEl.setAttribute('viewBox', `0 0 ${width} ${height}`);
 
-    const gradId = isFullscreen
-      ? 'elev-area-grad-fs'
-      : isModal
-        ? 'elev-area-grad-modal'
-        : 'elev-area-grad-mini';
+    const gradId =
+      mode === 'trip-card'
+        ? 'elev-area-grad-trip'
+        : isFullscreen
+          ? 'elev-area-grad-fs'
+          : isModal
+            ? 'elev-area-grad-modal'
+            : 'elev-area-grad-mini';
     const padLeft = isFullscreen ? 50 : isModal ? 38 : 6;
     const padRight = isFullscreen ? 14 : isModal ? 12 : 8;
     const padTop = isFullscreen ? 22 : isModal ? 20 : 12;
@@ -1183,7 +1247,7 @@
       fsRenderedPoints = [];
     }
 
-    if (elevationPoints.length === 0) {
+    if (sourcePoints.length === 0) {
       const midY = (padTop + plotH / 2).toFixed(1);
       svgEl.innerHTML =
         `<line class="elev-grid-line" x1="${padLeft}" y1="${midY}" x2="${width - padRight}" y2="${midY}" />`;
@@ -1191,7 +1255,7 @@
     }
 
     const sampled = downsampleElevationPoints(
-      elevationPoints,
+      sourcePoints,
       isFullscreen ? 160 : ELEV_MAX_RENDER_POINTS
     );
     let minAlt = Infinity;
@@ -1291,10 +1355,10 @@
 
     // Başlangıç rakımı kesikli yatay referans çizgisi (tüm grafiklerde)
     let startRefMarkup = '';
-    if (startAltitude !== null) {
+    if (refStartAlt !== null) {
       const startY = isFlatLine
         ? padTop + plotH / 2
-        : padTop + (1 - (startAltitude - yMinAlt) / yRange) * plotH;
+        : padTop + (1 - (refStartAlt - yMinAlt) / yRange) * plotH;
       if (startY >= padTop - 2 && startY <= padTop + plotH + 2) {
         startRefMarkup = `<line class="elev-start-ref" x1="${padLeft}" y1="${startY.toFixed(1)}" x2="${width - padRight}" y2="${startY.toFixed(1)}" />`;
       }
@@ -1379,6 +1443,19 @@
       crosshairMarkup;
   }
 
+  function getActiveFsSource() {
+    if (inspectedTrip) {
+      return {
+        points: inspectedTrip.elevPoints,
+        startAlt: inspectedTrip.startAlt
+      };
+    }
+    return {
+      points: elevationPoints,
+      startAlt: startAltitude
+    };
+  }
+
   function updateFsScrubReadout(point, isScrubbing) {
     if (efsScrubBarEl) {
       efsScrubBarEl.dataset.scrubbing = String(Boolean(isScrubbing));
@@ -1395,7 +1472,8 @@
       return;
     }
 
-    const diff = formatDiffSummary(point.alt);
+    const { startAlt } = getActiveFsSource();
+    const diff = formatDiffSummary(point.alt, startAlt);
     if (efsScrubTimeEl) efsScrubTimeEl.textContent = formatEpochHHMM(point.time);
     if (efsScrubAltEl) efsScrubAltEl.textContent = `${Math.round(point.alt)} m`;
     if (efsScrubDiffEl) {
@@ -1414,10 +1492,8 @@
     fsScrubActive = false;
     const chGroup = document.getElementById('elev-fs-crosshair');
     if (chGroup) chGroup.style.display = 'none';
-    const latest =
-      elevationPoints.length > 0
-        ? elevationPoints[elevationPoints.length - 1]
-        : null;
+    const { points } = getActiveFsSource();
+    const latest = points.length > 0 ? points[points.length - 1] : null;
     updateFsScrubReadout(latest, false);
   }
 
@@ -1531,17 +1607,50 @@
     }
 
     if (elevFsOpen) {
-      if (efsNetDiffEl) {
-        efsNetDiffEl.textContent = net.miniText;
-        efsNetDiffEl.dataset.dir = net.dir;
-      }
-      if (!fsScrubActive) {
-        renderElevationSvg(elevFsSvgEl, elevFsWrapEl, 'fullscreen');
-        const latest =
-          elevationPoints.length > 0
-            ? elevationPoints[elevationPoints.length - 1]
-            : null;
-        updateFsScrubReadout(latest, false);
+      if (inspectedTrip) {
+        const pts = inspectedTrip.elevPoints;
+        const lastPt = pts.length > 0 ? pts[pts.length - 1] : null;
+        const inspectedDiff = lastPt
+          ? formatDiffSummary(lastPt.alt, inspectedTrip.startAlt)
+          : { text: '-- m', dir: 'neutral' };
+        const pillText =
+          inspectedDiff.dir === 'positive'
+            ? `▲ ${inspectedDiff.text}`
+            : inspectedDiff.dir === 'negative'
+              ? `▼ ${inspectedDiff.text}`
+              : inspectedDiff.text;
+
+        if (efsBackLabelEl) efsBackLabelEl.textContent = 'Günlük';
+        if (efsTitleEl) efsTitleEl.textContent = inspectedTrip.name;
+        if (efsNetDiffEl) {
+          efsNetDiffEl.textContent = pillText;
+          efsNetDiffEl.dataset.dir = inspectedDiff.dir;
+        }
+        if (!fsScrubActive) {
+          renderElevationSvg(
+            elevFsSvgEl,
+            elevFsWrapEl,
+            'fullscreen',
+            pts,
+            inspectedTrip.startAlt
+          );
+          updateFsScrubReadout(lastPt, false);
+        }
+      } else {
+        if (efsBackLabelEl) efsBackLabelEl.textContent = 'Özet';
+        if (efsTitleEl) efsTitleEl.textContent = 'Arazi Profili';
+        if (efsNetDiffEl) {
+          efsNetDiffEl.textContent = net.miniText;
+          efsNetDiffEl.dataset.dir = net.dir;
+        }
+        if (!fsScrubActive) {
+          renderElevationSvg(elevFsSvgEl, elevFsWrapEl, 'fullscreen');
+          const latest =
+            elevationPoints.length > 0
+              ? elevationPoints[elevationPoints.length - 1]
+              : null;
+          updateFsScrubReadout(latest, false);
+        }
       }
     }
   }
@@ -1661,9 +1770,10 @@
     elevModalEl.hidden = true;
   }
 
-  function openElevationFullscreen() {
+  function openElevationFullscreen(archiveTrip = null) {
     if (!elevFsPageEl || elevFsOpen) return;
 
+    inspectedTrip = archiveTrip || null;
     elevFsOpen = true;
     fsScrubActive = false;
     elevFsPageEl.classList.add('is-open');
@@ -1684,6 +1794,8 @@
   function closeElevationFullscreen(fromPopState = false) {
     if (!elevFsPageEl || !elevFsOpen) return;
 
+    const wasInspectingArchive = Boolean(inspectedTrip);
+    inspectedTrip = null;
     elevFsOpen = false;
     fsScrubActive = false;
     elevFsPageEl.classList.remove('is-open');
@@ -1700,7 +1812,7 @@
       elevFsHistoryPushed = false;
     }
 
-    if (elevModalOpen) {
+    if (elevModalOpen && !wasInspectingArchive) {
       requestAnimationFrame(() => {
         renderElevationUI();
       });
@@ -1731,11 +1843,11 @@
     }
 
     if (elevModalWrapEl) {
-      elevModalWrapEl.addEventListener('click', openElevationFullscreen);
+      elevModalWrapEl.addEventListener('click', () => openElevationFullscreen(null));
       elevModalWrapEl.addEventListener('keydown', (e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
-          openElevationFullscreen();
+          openElevationFullscreen(null);
         }
       });
     }
@@ -1800,12 +1912,6 @@
       elevFsWrapEl.addEventListener('touchcancel', endScrub, { passive: true });
     }
 
-    window.addEventListener('popstate', () => {
-      if (elevFsOpen) {
-        closeElevationFullscreen(true);
-      }
-    });
-
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
         if (elevFsOpen) {
@@ -1821,6 +1927,715 @@
     });
 
     renderElevationUI();
+  }
+
+  // ===== Oturum GPS İz Kaydı, Yolculuk Günlüğü & GPX 1.1 =====
+  function formatDurationHMS(elapsedSeconds) {
+    const total = Math.max(0, Math.floor(elapsedSeconds));
+    const h = Math.floor(total / 3600);
+    const m = Math.floor((total % 3600) / 60);
+    const s = total % 60;
+    return `${pad2(h)}:${pad2(m)}:${pad2(s)}`;
+  }
+
+  function formatDateTR(epochMs) {
+    const d = new Date(epochMs);
+    return `${pad2(d.getDate())}.${pad2(d.getMonth() + 1)}.${d.getFullYear()} - ${pad2(
+      d.getHours()
+    )}:${pad2(d.getMinutes())}`;
+  }
+
+  function getActiveSessionStats() {
+    const now = Date.now();
+    const durationSec =
+      activeSessionStartTime !== null
+        ? Math.max(0, Math.floor((now - activeSessionStartTime) / 1000))
+        : 0;
+    const distanceKm = activeSessionDistanceM / 1000;
+    const avgSpeedKmh =
+      durationSec >= 1 && distanceKm > 0
+        ? Math.round(distanceKm / (durationSec / 3600))
+        : 0;
+
+    return {
+      distanceKm,
+      durationSec,
+      avgSpeedKmh,
+      maxSpeedKmh: activeSessionMaxSpeedKmh,
+      totalClimbM: Math.round(activeSessionTotalClimbM),
+      pointCount: activeSessionPoints.length
+    };
+  }
+
+  function updateActiveSession(lat, lon, rawSpeedKmh, speedKmh, accuracy) {
+    const hasGoodAccuracy =
+      typeof accuracy === 'number' &&
+      Number.isFinite(accuracy) &&
+      accuracy < TRIP_MAX_ACCURACY_M;
+    const isMoving = rawSpeedKmh > SPEED_MIN_KMH;
+    const now = Date.now();
+
+    if (!hasGoodAccuracy || !isMoving) {
+      lastSessionGpsPoint = null;
+      return;
+    }
+
+    if (speedKmh > activeSessionMaxSpeedKmh) {
+      activeSessionMaxSpeedKmh = speedKmh;
+    }
+
+    const altVal =
+      smoothedAltitude !== null && Number.isFinite(smoothedAltitude)
+        ? Math.round(smoothedAltitude * 10) / 10
+        : null;
+
+    if (activeSessionPoints.length === 0) {
+      activeSessionStartTime = now;
+      lastSessionGpsPoint = { lat, lon, time: now };
+      if (altVal !== null) {
+        activeSessionClimbAnchorAlt = smoothedAltitude;
+      }
+      activeSessionPoints.push({
+        lat: Number(lat.toFixed(6)),
+        lon: Number(lon.toFixed(6)),
+        alt: altVal,
+        speed: speedKmh,
+        time: now,
+        dist: 0
+      });
+      if (tripsPageOpen) updateLiveSessionSummary();
+      return;
+    }
+
+    if (!lastSessionGpsPoint) {
+      lastSessionGpsPoint = { lat, lon, time: now };
+      return;
+    }
+
+    const segmentM = haversineMeters(
+      lastSessionGpsPoint.lat,
+      lastSessionGpsPoint.lon,
+      lat,
+      lon
+    );
+    const dtSec = Math.max(0.1, (now - lastSessionGpsPoint.time) / 1000);
+    const impliedSpeedMs = segmentM / dtSec;
+
+    if (
+      segmentM >= SESSION_MIN_POINT_DIST_M &&
+      impliedSpeedMs <= ELEV_MAX_SEGMENT_SPEED_MS
+    ) {
+      activeSessionDistanceM += segmentM;
+      lastSessionGpsPoint = { lat, lon, time: now };
+
+      if (smoothedAltitude !== null && Number.isFinite(smoothedAltitude)) {
+        if (activeSessionClimbAnchorAlt === null) {
+          activeSessionClimbAnchorAlt = smoothedAltitude;
+        } else {
+          const dAlt = smoothedAltitude - activeSessionClimbAnchorAlt;
+          if (dAlt >= SESSION_CLIMB_HYSTERESIS_M) {
+            activeSessionTotalClimbM += dAlt;
+            activeSessionClimbAnchorAlt = smoothedAltitude;
+          } else if (dAlt <= -SESSION_CLIMB_HYSTERESIS_M) {
+            activeSessionClimbAnchorAlt = smoothedAltitude;
+          }
+        }
+      }
+
+      activeSessionPoints.push({
+        lat: Number(lat.toFixed(6)),
+        lon: Number(lon.toFixed(6)),
+        alt: altVal,
+        speed: speedKmh,
+        time: now,
+        dist: Math.round(activeSessionDistanceM * 10) / 10
+      });
+
+      if (tripsPageOpen) updateLiveSessionSummary();
+    }
+  }
+
+  function resetActiveSession() {
+    activeSessionPoints = [];
+    activeSessionDistanceM = 0;
+    activeSessionStartTime = null;
+    activeSessionMaxSpeedKmh = 0;
+    activeSessionTotalClimbM = 0;
+    activeSessionClimbAnchorAlt = null;
+    lastSessionGpsPoint = null;
+    if (tripsPageOpen) updateLiveSessionSummary();
+  }
+
+  function compactTripPoints(points, maxCount) {
+    if (points.length <= maxCount) return points.slice();
+    const result = [points[0]];
+    const step = (points.length - 2) / (maxCount - 2);
+    for (let i = 1; i < maxCount - 1; i++) {
+      result.push(points[Math.round(i * step)]);
+    }
+    result.push(points[points.length - 1]);
+    return result;
+  }
+
+  function loadSavedTrips() {
+    try {
+      const raw = window.localStorage.getItem(TRIPS_STORAGE_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function persistSavedTrips() {
+    try {
+      window.localStorage.setItem(TRIPS_STORAGE_KEY, JSON.stringify(savedTrips));
+      return true;
+    } catch (_) {
+      showTripsFeedback(
+        'Depolama alanı dolu. Yeni kayıt için eski yolculuklardan birini silin.'
+      );
+      return false;
+    }
+  }
+
+  function showTripsFeedback(message) {
+    if (!tripsFeedbackEl) return;
+    tripsFeedbackEl.textContent = message;
+    tripsFeedbackEl.hidden = false;
+    if (tripsFeedbackTimer) clearTimeout(tripsFeedbackTimer);
+    tripsFeedbackTimer = setTimeout(() => {
+      tripsFeedbackEl.hidden = true;
+    }, 3800);
+  }
+
+  function updateLiveSessionSummary() {
+    if (!tpLiveSummaryEl) return;
+    const st = getActiveSessionStats();
+    tpLiveSummaryEl.textContent = `Canlı oturum: ${st.distanceKm.toFixed(
+      1
+    )} km · ${formatDurationHMS(st.durationSec)} · ${st.pointCount} nokta`;
+  }
+
+  function renderRouteTraceSvg(svgEl, wrapEl, points) {
+    if (!svgEl || !wrapEl) return;
+
+    const width = Math.max(120, Math.round(wrapEl.clientWidth) || 180);
+    const height = Math.max(80, Math.round(wrapEl.clientHeight) || 112);
+    svgEl.setAttribute('viewBox', `0 0 ${width} ${height}`);
+
+    const validPts = Array.isArray(points)
+      ? points.filter(
+          (p) =>
+            p &&
+            typeof p.lat === 'number' &&
+            typeof p.lon === 'number' &&
+            Number.isFinite(p.lat) &&
+            Number.isFinite(p.lon)
+        )
+      : [];
+
+    if (validPts.length === 0) {
+      svgEl.innerHTML = '';
+      return;
+    }
+
+    const sampled = compactTripPoints(validPts, 220);
+
+    let sumLat = 0;
+    for (const p of sampled) sumLat += p.lat;
+    const avgLat = sumLat / sampled.length;
+    const cosLat = Math.max(0.05, Math.cos((avgLat * Math.PI) / 180));
+
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+
+    const projected = sampled.map((p) => {
+      const x = p.lon * cosLat;
+      const y = -p.lat; // Kuzey yukarı
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+      return { x, y };
+    });
+
+    const pad = 14;
+    const plotW = Math.max(10, width - pad * 2);
+    const plotH = Math.max(10, height - pad * 2);
+    const spanX = maxX - minX;
+    const spanY = maxY - minY;
+
+    let mapped;
+    if (spanX <= 0 && spanY <= 0) {
+      mapped = projected.map(() => ({ x: width / 2, y: height / 2 }));
+    } else {
+      const scale = Math.min(
+        spanX > 0 ? plotW / spanX : Infinity,
+        spanY > 0 ? plotH / spanY : Infinity
+      );
+      const drawnW = spanX * scale;
+      const drawnH = spanY * scale;
+      const offsetX = pad + (plotW - drawnW) / 2;
+      const offsetY = pad + (plotH - drawnH) / 2;
+
+      mapped = projected.map((p) => ({
+        x: offsetX + (p.x - minX) * scale,
+        y: offsetY + (p.y - minY) * scale
+      }));
+    }
+
+    const startPt = mapped[0];
+    const endPt = mapped[mapped.length - 1];
+    const pathD = mapped
+      .map(
+        (p, idx) =>
+          `${idx === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`
+      )
+      .join(' ');
+
+    svgEl.innerHTML =
+      `<path class="tp-route-path" d="${pathD}" />` +
+      `<circle class="tp-route-start" cx="${startPt.x.toFixed(1)}" cy="${startPt.y.toFixed(1)}" r="4" />` +
+      `<circle class="tp-route-end" cx="${endPt.x.toFixed(1)}" cy="${endPt.y.toFixed(1)}" r="4.2" />`;
+  }
+
+  function extractTripElevationSeries(trip) {
+    if (!trip || !Array.isArray(trip.points)) {
+      return { elevPoints: [], startAlt: null };
+    }
+    const elevPoints = [];
+    for (const p of trip.points) {
+      if (p && typeof p.alt === 'number' && Number.isFinite(p.alt)) {
+        const distM = typeof p.dist === 'number' && Number.isFinite(p.dist) ? p.dist : 0;
+        elevPoints.push({
+          dist: distM,
+          distanceKm: distM / 1000,
+          alt: p.alt,
+          speed: typeof p.speed === 'number' && Number.isFinite(p.speed) ? p.speed : 0,
+          time: p.time
+        });
+      }
+    }
+    const startAlt =
+      elevPoints.length > 0 ? Math.round(elevPoints[0].alt) : null;
+    return { elevPoints, startAlt };
+  }
+
+  function getSelectedTrip() {
+    if (!selectedTripId) return null;
+    return savedTrips.find((t) => t.id === selectedTripId) || null;
+  }
+
+  function renderSelectedTripCard() {
+    if (!tripDetailCardEl) return;
+
+    const trip = getSelectedTrip();
+    if (!trip) {
+      tripDetailCardEl.hidden = true;
+      return;
+    }
+
+    tripDetailCardEl.hidden = false;
+    if (tripDetailNameEl) tripDetailNameEl.textContent = trip.name;
+    if (tripDetailDateEl) tripDetailDateEl.textContent = formatDateTR(trip.savedAt);
+    if (tripDetailDurationEl) {
+      tripDetailDurationEl.textContent = formatDurationHMS(trip.durationSec || 0);
+    }
+    if (tripDetailDistanceEl) {
+      tripDetailDistanceEl.textContent = `${(trip.distanceKm || 0).toFixed(1)} km`;
+    }
+    if (tripDetailClimbEl) {
+      tripDetailClimbEl.textContent = `+${Math.round(trip.totalClimbM || 0)} m`;
+    }
+    if (tripDetailAvgEl) {
+      tripDetailAvgEl.textContent = `${Math.round(trip.avgSpeedKmh || 0)} km/s`;
+    }
+    if (tripDetailMaxEl) {
+      tripDetailMaxEl.textContent = `${Math.round(trip.maxSpeedKmh || 0)} km/s`;
+    }
+
+    renderRouteTraceSvg(tripRouteSvgEl, tripRouteWrapEl, trip.points);
+
+    const { elevPoints, startAlt } = extractTripElevationSeries(trip);
+    renderElevationSvg(
+      tripElevSvgEl,
+      tripElevWrapEl,
+      'trip-card',
+      elevPoints,
+      startAlt
+    );
+
+    if (btnTripInspect) {
+      btnTripInspect.disabled = elevPoints.length === 0;
+    }
+  }
+
+  function escapeHtml(text) {
+    return String(text)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function escapeXml(text) {
+    return escapeHtml(text).replace(/'/g, '&apos;');
+  }
+
+  function renderTripsPage() {
+    if (tripsCountBadgeEl) {
+      tripsCountBadgeEl.textContent = `${savedTrips.length} kayıt`;
+    }
+
+    updateLiveSessionSummary();
+
+    if (savedTrips.length > 0 && !getSelectedTrip()) {
+      selectedTripId = savedTrips[0].id;
+    } else if (savedTrips.length === 0) {
+      selectedTripId = null;
+    }
+
+    renderSelectedTripCard();
+
+    if (!tripsListEl) return;
+
+    if (savedTrips.length === 0) {
+      tripsListEl.innerHTML =
+        '<div class="tp-empty-state">Henüz kaydedilmiş yolculuk yok. Aktif sürüşünüzü yukarıdaki butondan kaydedebilirsiniz.</div>';
+      return;
+    }
+
+    tripsListEl.innerHTML = savedTrips
+      .map((trip) => {
+        const selectedClass = trip.id === selectedTripId ? ' is-selected' : '';
+        return (
+          `<button type="button" class="tp-list-item${selectedClass}" data-trip-id="${escapeHtml(trip.id)}">` +
+            `<div class="tp-list-main">` +
+              `<span class="tp-list-name">${escapeHtml(trip.name)}</span>` +
+              `<span class="tp-list-meta">${escapeHtml(formatDateTR(trip.savedAt))} · Maks ${Math.round(trip.maxSpeedKmh || 0)} km/s</span>` +
+            `</div>` +
+            `<div class="tp-list-right">` +
+              `<span class="tp-list-dist">${(trip.distanceKm || 0).toFixed(1)} km</span>` +
+              `<span class="tp-list-dur">${formatDurationHMS(trip.durationSec || 0)}</span>` +
+            `</div>` +
+          `</button>`
+        );
+      })
+      .join('');
+  }
+
+  function exportTripAsGpx(trip) {
+    if (!trip || !Array.isArray(trip.points) || trip.points.length === 0) {
+      showTripsFeedback('GPX oluşturmak için bu kayıtta GPS noktası bulunamadı.');
+      return;
+    }
+
+    const safeTitle = escapeXml(trip.name || 'Telemetrix Surusu');
+    const metaTime = new Date(trip.savedAt || Date.now()).toISOString();
+
+    const trkpts = trip.points
+      .map((pt) => {
+        const eleTag =
+          typeof pt.alt === 'number' && Number.isFinite(pt.alt)
+            ? `<ele>${pt.alt.toFixed(1)}</ele>`
+            : '';
+        const timeTag = Number.isFinite(pt.time)
+          ? `<time>${new Date(pt.time).toISOString()}</time>`
+          : '';
+        return `      <trkpt lat="${pt.lat.toFixed(6)}" lon="${pt.lon.toFixed(6)}">${eleTag}${timeTag}</trkpt>`;
+      })
+      .join('\n');
+
+    const gpxXml =
+      `<?xml version="1.0" encoding="UTF-8"?>\n` +
+      `<gpx version="1.1" creator="Telemetrix" xmlns="http://www.topografix.com/GPX/1/1">\n` +
+      `  <metadata>\n` +
+      `    <name>${safeTitle}</name>\n` +
+      `    <time>${metaTime}</time>\n` +
+      `  </metadata>\n` +
+      `  <trk>\n` +
+      `    <name>${safeTitle}</name>\n` +
+      `    <trkseg>\n` +
+      `${trkpts}\n` +
+      `    </trkseg>\n` +
+      `  </trk>\n` +
+      `</gpx>\n`;
+
+    const fileBase = (trip.name || 'telemetrix-surusu')
+      .trim()
+      .replace(/[\\/:*?"<>|]+/g, '')
+      .replace(/\s+/g, '-')
+      .slice(0, 60) || 'telemetrix-surusu';
+
+    const blob = new Blob([gpxXml], { type: 'application/gpx+xml;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${fileBase}.gpx`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+
+    showTripsFeedback(`${fileBase}.gpx indirildi.`);
+  }
+
+  function openSaveTripModal() {
+    if (activeSessionPoints.length < 2) {
+      showTripsFeedback(
+        'Kaydetmek için aktif sürüşte en az 2 GPS hareket noktası gerekli.'
+      );
+      return;
+    }
+
+    const st = getActiveSessionStats();
+    const defaultName = `${formatDateTR(Date.now())} Sürüşü`;
+    if (saveTripModalSubEl) {
+      saveTripModalSubEl.textContent = `${st.distanceKm.toFixed(1)} km · ${formatDurationHMS(
+        st.durationSec
+      )} · +${st.totalClimbM} m · Maks ${st.maxSpeedKmh} km/s`;
+    }
+    if (saveTripNameInputEl) {
+      saveTripNameInputEl.value = defaultName;
+    }
+    if (saveTripModalEl) {
+      saveTripModalEl.hidden = false;
+      requestAnimationFrame(() => {
+        if (saveTripNameInputEl) {
+          saveTripNameInputEl.focus();
+          saveTripNameInputEl.select();
+        }
+      });
+    }
+  }
+
+  function closeSaveTripModal() {
+    if (saveTripModalEl) saveTripModalEl.hidden = true;
+  }
+
+  function confirmSaveTrip() {
+    if (activeSessionPoints.length < 2) {
+      closeSaveTripModal();
+      showTripsFeedback('Kaydedilecek yeterli GPS noktası yok.');
+      return;
+    }
+
+    const rawName = saveTripNameInputEl ? saveTripNameInputEl.value.trim() : '';
+    const tripName = rawName || `${formatDateTR(Date.now())} Sürüşü`;
+    const st = getActiveSessionStats();
+    const savedAt = Date.now();
+
+    const newTrip = {
+      id: `trip_${savedAt}_${Math.random().toString(36).slice(2, 7)}`,
+      name: tripName,
+      savedAt,
+      distanceKm: Number(st.distanceKm.toFixed(2)),
+      durationSec: st.durationSec,
+      avgSpeedKmh: st.avgSpeedKmh,
+      maxSpeedKmh: st.maxSpeedKmh,
+      totalClimbM: st.totalClimbM,
+      points: compactTripPoints(activeSessionPoints, SAVED_TRIP_MAX_POINTS)
+    };
+
+    savedTrips.unshift(newTrip);
+    if (persistSavedTrips()) {
+      selectedTripId = newTrip.id;
+      closeSaveTripModal();
+      renderTripsPage();
+      showTripsFeedback(`"${tripName}" yolculuk günlüğüne kaydedildi.`);
+    } else {
+      savedTrips.shift();
+      closeSaveTripModal();
+    }
+  }
+
+  function openDeleteTripModal() {
+    const trip = getSelectedTrip();
+    if (!trip || !deleteTripModalEl) return;
+    if (deleteTripModalSubEl) {
+      deleteTripModalSubEl.textContent = `"${trip.name}" kaydı kalıcı olarak silinecek.`;
+    }
+    deleteTripModalEl.hidden = false;
+  }
+
+  function closeDeleteTripModal() {
+    if (deleteTripModalEl) deleteTripModalEl.hidden = true;
+  }
+
+  function confirmDeleteTrip() {
+    const trip = getSelectedTrip();
+    if (!trip) {
+      closeDeleteTripModal();
+      return;
+    }
+    const deletedName = trip.name;
+    savedTrips = savedTrips.filter((t) => t.id !== trip.id);
+    selectedTripId = savedTrips.length > 0 ? savedTrips[0].id : null;
+    persistSavedTrips();
+    closeDeleteTripModal();
+    renderTripsPage();
+    showTripsFeedback(`"${deletedName}" silindi.`);
+  }
+
+  function openTripsPage() {
+    if (!tripsPageEl || tripsPageOpen) return;
+
+    if (elevModalOpen) closeElevationModal();
+    if (weatherPageOpen) closeWeatherPage(false);
+
+    tripsPageOpen = true;
+    tripsPageEl.classList.add('is-open');
+    tripsPageEl.setAttribute('aria-hidden', 'false');
+
+    try {
+      window.history.pushState({ telemetrixView: 'trips' }, '');
+      tripsHistoryPushed = true;
+    } catch (_) {
+      tripsHistoryPushed = false;
+    }
+
+    requestAnimationFrame(() => {
+      renderTripsPage();
+    });
+  }
+
+  function closeTripsPage(fromPopState = false) {
+    if (!tripsPageEl || !tripsPageOpen) return;
+
+    closeSaveTripModal();
+    closeDeleteTripModal();
+
+    tripsPageOpen = false;
+    tripsPageEl.classList.remove('is-open');
+    tripsPageEl.setAttribute('aria-hidden', 'true');
+
+    if (!fromPopState && tripsHistoryPushed) {
+      tripsHistoryPushed = false;
+      try {
+        window.history.back();
+      } catch (_) {
+        // Sessizce geç
+      }
+    } else if (fromPopState) {
+      tripsHistoryPushed = false;
+    }
+  }
+
+  function setupTripsPage() {
+    savedTrips = loadSavedTrips();
+    if (savedTrips.length > 0) {
+      selectedTripId = savedTrips[0].id;
+    }
+
+    if (btnTrips) {
+      btnTrips.addEventListener('click', openTripsPage);
+    }
+
+    if (btnTripsBack) {
+      btnTripsBack.addEventListener('click', () => closeTripsPage(false));
+    }
+
+    if (btnOpenSaveTrip) {
+      btnOpenSaveTrip.addEventListener('click', openSaveTripModal);
+    }
+
+    if (btnCancelSaveTrip) {
+      btnCancelSaveTrip.addEventListener('click', closeSaveTripModal);
+    }
+
+    if (btnConfirmSaveTrip) {
+      btnConfirmSaveTrip.addEventListener('click', confirmSaveTrip);
+    }
+
+    if (saveTripNameInputEl) {
+      saveTripNameInputEl.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          confirmSaveTrip();
+        }
+      });
+    }
+
+    if (saveTripModalEl) {
+      saveTripModalEl.addEventListener('click', (e) => {
+        if (e.target === saveTripModalEl) closeSaveTripModal();
+      });
+    }
+
+    if (btnTripGpx) {
+      btnTripGpx.addEventListener('click', () => {
+        const trip = getSelectedTrip();
+        if (trip) exportTripAsGpx(trip);
+      });
+    }
+
+    if (btnTripInspect) {
+      btnTripInspect.addEventListener('click', () => {
+        const trip = getSelectedTrip();
+        if (!trip) return;
+        const { elevPoints, startAlt } = extractTripElevationSeries(trip);
+        if (elevPoints.length === 0) {
+          showTripsFeedback('Bu yolculukta incelenecek rakım verisi yok.');
+          return;
+        }
+        openElevationFullscreen({
+          name: trip.name,
+          elevPoints,
+          startAlt
+        });
+      });
+    }
+
+    if (btnTripDelete) {
+      btnTripDelete.addEventListener('click', openDeleteTripModal);
+    }
+
+    if (btnCancelDeleteTrip) {
+      btnCancelDeleteTrip.addEventListener('click', closeDeleteTripModal);
+    }
+
+    if (btnConfirmDeleteTrip) {
+      btnConfirmDeleteTrip.addEventListener('click', confirmDeleteTrip);
+    }
+
+    if (deleteTripModalEl) {
+      deleteTripModalEl.addEventListener('click', (e) => {
+        if (e.target === deleteTripModalEl) closeDeleteTripModal();
+      });
+    }
+
+    if (tripsListEl) {
+      tripsListEl.addEventListener('click', (e) => {
+        const item = e.target.closest('.tp-list-item');
+        if (!item) return;
+        const id = item.dataset.tripId;
+        if (!id || id === selectedTripId) return;
+        selectedTripId = id;
+        renderTripsPage();
+        if (tripsContentEl) {
+          tripsContentEl.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+      });
+    }
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape') return;
+      if (saveTripModalEl && !saveTripModalEl.hidden) {
+        closeSaveTripModal();
+      } else if (deleteTripModalEl && !deleteTripModalEl.hidden) {
+        closeDeleteTripModal();
+      } else if (tripsPageOpen && !elevFsOpen) {
+        closeTripsPage(false);
+      }
+    });
+
+    window.addEventListener('resize', () => {
+      if (tripsPageOpen) renderSelectedTripCard();
+    });
   }
 
   // ===== Dijital Kadran Yayı (SVG Arc Gauge) =====
@@ -2112,6 +2927,7 @@
     tripStartTime = null;
     renderTripMetrics();
     resetElevationProfile();
+    resetActiveSession();
 
     // Kısa dokunsal/görsel geri bildirim
     btnResetTrip.classList.add('flash-active');
@@ -2128,6 +2944,9 @@
       updateClock();
       if (tripStartTime !== null) {
         renderTripMetrics();
+      }
+      if (tripsPageOpen && activeSessionStartTime !== null) {
+        updateLiveSessionSummary();
       }
     }, 1000);
 
@@ -2191,6 +3010,9 @@
       accuracy,
       roundedAltitude
     );
+
+    // Oturum GPS izi ve istatistik güncelleme
+    updateActiveSession(latitude, longitude, lastRawSpeedKmh, speedKmh, accuracy);
 
     // Gizli buzlanma & geçit uyarısı güncelleme
     updateIceWarning();
@@ -2440,9 +3262,20 @@
     btnRetryGps.addEventListener('click', startGpsWatch);
     btnResetTrip.addEventListener('click', resetTrip);
 
+    window.addEventListener('popstate', () => {
+      if (elevFsOpen) {
+        closeElevationFullscreen(true);
+      } else if (tripsPageOpen) {
+        closeTripsPage(true);
+      } else if (weatherPageOpen) {
+        closeWeatherPage(true);
+      }
+    });
+
     setupThemeSwitcher();
     initSpeedGauge();
     setupElevationProfile();
+    setupTripsPage();
     setupWeatherPage();
     startClockAndTripTicker();
     setupWakeLock();
