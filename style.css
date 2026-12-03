@@ -433,27 +433,24 @@ body {
   flex-shrink: 0;
 }
 
-.elev-totals {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-
 .elev-stat {
-  font-size: clamp(0.68rem, 2.6vw, 0.78rem);
+  font-size: clamp(0.7rem, 2.7vw, 0.82rem);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   font-feature-settings: "tnum" 1;
   white-space: nowrap;
 }
 
-.elev-climb {
+.elev-net[data-dir="positive"] {
   color: #f59e0b;
 }
 
-.elev-descent {
+.elev-net[data-dir="negative"] {
   color: #22c55e;
+}
+
+.elev-net[data-dir="neutral"] {
+  color: var(--text-secondary);
 }
 
 .elev-grade {
@@ -638,7 +635,7 @@ body {
 
 .elev-modal-stats {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
 
@@ -649,7 +646,15 @@ body {
   background-color: var(--surface);
   border: 1px solid var(--border);
   border-radius: 12px;
-  padding: 10px 10px;
+  padding: 10px 12px;
+}
+
+.elev-modal-stat-wide {
+  grid-column: 1 / -1;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
 }
 
 .elev-modal-stat-label {

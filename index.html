@@ -94,10 +94,7 @@
         aria-label="Canlı arazi yükselti profili, detayları açmak için dokunun"
       >
         <div class="elev-header">
-          <div class="elev-totals">
-            <span class="elev-stat elev-climb" id="elev-climb">↗ +0 m</span>
-            <span class="elev-stat elev-descent" id="elev-descent">↘ -0 m</span>
-          </div>
+          <span class="elev-stat elev-net" id="elev-net-diff" data-dir="neutral">-- m</span>
           <span class="elev-grade" id="elev-grade">--</span>
         </div>
         <div class="elev-chart-wrap" id="elev-mini-wrap">
@@ -252,13 +249,9 @@
           <span class="elev-modal-stat-label">DİP (MİN)</span>
           <span class="elev-modal-stat-value" id="elev-stat-min">-- m</span>
         </div>
-        <div class="elev-modal-stat">
-          <span class="elev-modal-stat-label">TOPLAM TIRMANIŞ</span>
-          <span class="elev-modal-stat-value elev-climb" id="elev-stat-climb">↗ +0 m</span>
-        </div>
-        <div class="elev-modal-stat">
-          <span class="elev-modal-stat-label">TOPLAM İNİŞ</span>
-          <span class="elev-modal-stat-value elev-descent" id="elev-stat-descent">↘ -0 m</span>
+        <div class="elev-modal-stat elev-modal-stat-wide">
+          <span class="elev-modal-stat-label">NET RAKIM FARKI</span>
+          <span class="elev-modal-stat-value elev-net" id="elev-stat-net" data-dir="neutral">-- m</span>
         </div>
       </div>
     </div>

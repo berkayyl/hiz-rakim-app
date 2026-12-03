@@ -20,7 +20,6 @@
   const ELEV_MIN_MOVE_KMH = 3; // Yükselti profili için minimum hareket hızı
   const ELEV_MIN_POINT_DIST_M = 15; // Profil noktaları arası minimum mesafe
   const ELEV_MAX_SEGMENT_SPEED_MS = 120; // Hatalı GPS sıçramasını ele (~432 km/s)
-  const ELEV_HYSTERESIS_M = 3; // Toplam tırmanış/iniş için minimum 3 m eşik
   const ELEV_GRADE_WINDOW_MIN_M = 50; // Eğim hesabı için geri bakış mesafesi (~40-80 m)
   const ELEV_GRADE_WINDOW_MAX_M = 250; // Çok eski noktalarla eğim hesaplamayı önle
   const ELEV_GRADE_CLAMP = 25; // Aşırı GPS sıçramalarını ±25% ile sınırla
@@ -65,8 +64,7 @@
   const perfBestEl = document.getElementById('perf-best');
   const btnPerfReset = document.getElementById('btn-perf-reset');
   const elevCardEl = document.getElementById('elevation-profile-card');
-  const elevClimbEl = document.getElementById('elev-climb');
-  const elevDescentEl = document.getElementById('elev-descent');
+  const elevNetDiffEl = document.getElementById('elev-net-diff');
   const elevGradeEl = document.getElementById('elev-grade');
   const elevMiniWrapEl = document.getElementById('elev-mini-wrap');
   const elevMiniSvgEl = document.getElementById('elev-mini-svg');
@@ -79,8 +77,7 @@
   const elevStatCurrentEl = document.getElementById('elev-stat-current');
   const elevStatMaxEl = document.getElementById('elev-stat-max');
   const elevStatMinEl = document.getElementById('elev-stat-min');
-  const elevStatClimbEl = document.getElementById('elev-stat-climb');
-  const elevStatDescentEl = document.getElementById('elev-stat-descent');
+  const elevStatNetEl = document.getElementById('elev-stat-net');
 
   // ===== Uygulama Durumu =====
   let watchId = null;
@@ -118,10 +115,7 @@
   let elevationCumDistM = 0;
   let lastElevGpsPoint = null; // { lat: number, lon: number, time: number }
   let smoothedAltitude = null;
-  let elevationStartAlt = null;
-  let hysteresisAnchorAlt = null;
-  let totalClimbMeters = 0;
-  let totalDescentMeters = 0;
+  let startAltitude = null;
   let smoothedGradePercent = null;
   let currentSlopeState = 'flat';
   let elevModalOpen = false;
@@ -747,18 +741,50 @@
       `<circle class="elev-pulse-core" cx="${lastPt.x.toFixed(1)}" cy="${lastPt.y.toFixed(1)}" r="${coreRadius}" />`;
   }
 
+  function getNetElevationDiff() {
+    if (startAltitude === null || smoothedAltitude === null) {
+      return {
+        miniText: '-- m',
+        modalText: '-- m',
+        dir: 'neutral'
+      };
+    }
+
+    const netDiff = Math.round(smoothedAltitude) - startAltitude;
+    if (netDiff > 0) {
+      return {
+        miniText: `▲ +${netDiff} m`,
+        modalText: `+${netDiff} m`,
+        dir: 'positive'
+      };
+    }
+    if (netDiff < 0) {
+      return {
+        miniText: `▼ -${Math.abs(netDiff)} m`,
+        modalText: `-${Math.abs(netDiff)} m`,
+        dir: 'negative'
+      };
+    }
+    return {
+      miniText: '0 m',
+      modalText: '0 m',
+      dir: 'neutral'
+    };
+  }
+
   function renderElevationUI() {
     const isMoving = lastRawSpeedKmh >= ELEV_MIN_MOVE_KMH;
-    const climbText = `↗ +${Math.round(totalClimbMeters)} m`;
-    const descentText = `↘ -${Math.round(totalDescentMeters)} m`;
+    const net = getNetElevationDiff();
     const gradeText = formatGradeText(smoothedGradePercent, isMoving);
     currentSlopeState = classifySlopeState(smoothedGradePercent, isMoving);
 
     if (elevCardEl) elevCardEl.dataset.slope = currentSlopeState;
     if (elevModalEl) elevModalEl.dataset.slope = currentSlopeState;
 
-    if (elevClimbEl) elevClimbEl.textContent = climbText;
-    if (elevDescentEl) elevDescentEl.textContent = descentText;
+    if (elevNetDiffEl) {
+      elevNetDiffEl.textContent = net.miniText;
+      elevNetDiffEl.dataset.dir = net.dir;
+    }
     if (elevGradeEl) elevGradeEl.textContent = gradeText;
 
     renderElevationSvg(elevMiniSvgEl, elevMiniWrapEl, false);
@@ -767,7 +793,7 @@
       if (elevModalGradeEl) elevModalGradeEl.textContent = gradeText;
       if (elevStatStartEl) {
         elevStatStartEl.textContent =
-          elevationStartAlt !== null ? `${elevationStartAlt} m` : '-- m';
+          startAltitude !== null ? `${startAltitude} m` : '-- m';
       }
       if (elevStatCurrentEl) {
         elevStatCurrentEl.textContent =
@@ -781,8 +807,10 @@
         elevStatMinEl.textContent =
           tripMinAltitude !== null ? `${tripMinAltitude} m` : '-- m';
       }
-      if (elevStatClimbEl) elevStatClimbEl.textContent = climbText;
-      if (elevStatDescentEl) elevStatDescentEl.textContent = descentText;
+      if (elevStatNetEl) {
+        elevStatNetEl.textContent = net.modalText;
+        elevStatNetEl.dataset.dir = net.dir;
+      }
 
       renderElevationSvg(elevModalSvgEl, elevModalWrapEl, true);
     }
@@ -798,10 +826,9 @@
       accuracy < TRIP_MAX_ACCURACY_M;
     const isMoving = rawSpeedKmh >= ELEV_MIN_MOVE_KMH;
 
-    // İlk geçerli rakım noktası
-    if (elevationPoints.length === 0) {
-      elevationStartAlt = roundedAltitude;
-      hysteresisAnchorAlt = smoothedAltitude;
+    // İlk geçerli rakım noktası (başlangıç rakımı)
+    if (startAltitude === null || elevationPoints.length === 0) {
+      startAltitude = roundedAltitude;
       elevationPoints.push({ dist: 0, alt: smoothedAltitude, time: now });
       if (hasGoodAccuracy) {
         lastElevGpsPoint = { lat, lon, time: now };
@@ -811,20 +838,6 @@
     }
 
     if (hasGoodAccuracy && isMoving) {
-      // Histerezis (en az 3 m eşik) ile sahte rakım gürültüsünü ele
-      if (hysteresisAnchorAlt === null) {
-        hysteresisAnchorAlt = smoothedAltitude;
-      } else {
-        const altDelta = smoothedAltitude - hysteresisAnchorAlt;
-        if (altDelta >= ELEV_HYSTERESIS_M) {
-          totalClimbMeters += altDelta;
-          hysteresisAnchorAlt = smoothedAltitude;
-        } else if (altDelta <= -ELEV_HYSTERESIS_M) {
-          totalDescentMeters += Math.abs(altDelta);
-          hysteresisAnchorAlt = smoothedAltitude;
-        }
-      }
-
       if (lastElevGpsPoint) {
         const segmentM = haversineMeters(
           lastElevGpsPoint.lat,
@@ -888,10 +901,7 @@
     elevationCumDistM = 0;
     lastElevGpsPoint = null;
     smoothedAltitude = null;
-    elevationStartAlt = null;
-    hysteresisAnchorAlt = null;
-    totalClimbMeters = 0;
-    totalDescentMeters = 0;
+    startAltitude = null;
     smoothedGradePercent = null;
     currentSlopeState = 'flat';
     renderElevationUI();
