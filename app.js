@@ -149,7 +149,9 @@
   const btnNavVoice = document.getElementById('nav-voice-btn');
   const navVoiceIconEl = document.getElementById('nav-voice-icon');
   const navSearchCardEl = document.getElementById('nav-search-card');
-  const navOriginTextEl = document.getElementById('nav-origin-text');
+  const navStartInputEl = document.getElementById('nav-start-input');
+  const btnNavUseGps = document.getElementById('nav-use-gps-btn');
+  const btnNavSwap = document.getElementById('nav-swap-btn');
   const navDestInputEl = document.getElementById('nav-dest-input');
   const btnNavClearSearch = document.getElementById('btn-nav-clear-search');
   const navSearchResultsEl = document.getElementById('nav-search-results');
@@ -255,11 +257,15 @@
   let navMap = null;
   let navTileLayer = null;
   let navVehicleMarker = null;
+  let navStartMarker = null;
   let navDestMarker = null;
   let navRouteLine = null;
   let navRouteGlow = null;
   let navFollowUser = true;
   let navActive = false;
+  let isCustomStart = false;
+  let navCustomStart = null; // { lat, lon, name }
+  let navActiveField = 'dest'; // 'start' | 'dest'
   let navDestination = null; // { lat, lon, name }
   let navRouteCoords = []; // [[lat, lon], ...]
   let navSteps = []; // { lat, lon, distance, duration, type, modifier, exit, name, spoken300, spoken80, spokenArrive }
@@ -467,7 +473,6 @@
         lastGeocodeCoords = { lat, lon };
         locationTextEl.textContent = label;
         if (wpLocationEl) wpLocationEl.textContent = label;
-        if (navOriginTextEl) navOriginTextEl.textContent = `Mevcut Konumum · ${label}`;
         updateOnlineIndicator(false);
       } else if (!navigator.onLine) {
         updateOnlineIndicator(true);
@@ -2889,13 +2894,20 @@
 
     navMap.on('click', (e) => {
       if (!e || !e.latlng) return;
-      if (navActive) return; // Aktif sürüşte yanlışlıkla dokunmayla rotayı bozma
+      // Canlı GPS sürüşündeyken yanlış dokunmayla aktif rotayı bozma
+      if (navActive && !isCustomStart) return;
+
       const { lat, lng } = e.latlng;
-      const label = `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
-      if (navDestInputEl) navDestInputEl.value = label;
-      if (btnNavClearSearch) btnNavClearSearch.hidden = false;
+      const coordLabel = `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
       hideNavSearchResults();
-      startNavigationTo(lat, lng, 'Haritada Seçilen Nokta');
+
+      if (navActiveField === 'start') {
+        setCustomStartPoint(lat, lng, `Seçilen Başlangıç (${coordLabel})`, true);
+      } else {
+        if (navDestInputEl) navDestInputEl.value = coordLabel;
+        if (btnNavClearSearch) btnNavClearSearch.hidden = false;
+        startNavigationTo(lat, lng, 'Haritada Seçilen Nokta');
+      }
     });
 
     if (lastCoords) {
@@ -2928,9 +2940,141 @@
       }
     }
 
-    if (navFollowUser && navPageOpen) {
+    if (navFollowUser && navPageOpen && !isCustomStart) {
       const targetZoom = navActive ? Math.max(navMap.getZoom(), 16) : Math.max(navMap.getZoom(), 15);
       navMap.setView([lat, lon], targetZoom, { animate: true });
+    }
+  }
+
+  function updateNavStartMarker() {
+    if (!navMap || typeof L === 'undefined') return;
+
+    if (navStartMarker) {
+      navMap.removeLayer(navStartMarker);
+      navStartMarker = null;
+    }
+
+    if (isCustomStart && navCustomStart) {
+      navStartMarker = L.marker([navCustomStart.lat, navCustomStart.lon], {
+        icon: L.divIcon({
+          className: 'nav-start-marker',
+          html: '<div class="nav-start-pin"></div>',
+          iconSize: [22, 22],
+          iconAnchor: [11, 11]
+        }),
+        zIndexOffset: 420
+      }).addTo(navMap);
+    }
+  }
+
+  function updateUseGpsButtonState() {
+    if (!btnNavUseGps) return;
+    btnNavUseGps.setAttribute('aria-pressed', String(!isCustomStart));
+  }
+
+  function useLiveGpsStart(recalculateIfDest = true) {
+    isCustomStart = false;
+    navCustomStart = null;
+    updateUseGpsButtonState();
+    updateNavStartMarker();
+    if (navStartInputEl) {
+      navStartInputEl.value = 'Mevcut Konumum';
+    }
+    hideNavSearchResults();
+
+    if (recalculateIfDest && navDestination) {
+      startNavigationTo(
+        navDestination.lat,
+        navDestination.lon,
+        navDestination.name
+      );
+    } else if (navMap && lastCoords) {
+      navFollowUser = true;
+      if (btnNavRecenter) btnNavRecenter.hidden = true;
+      navMap.setView([lastCoords.lat, lastCoords.lon], Math.max(navMap.getZoom(), 15), {
+        animate: true
+      });
+    }
+  }
+
+  function setCustomStartPoint(lat, lon, name, triggerRoute = true) {
+    isCustomStart = true;
+    navCustomStart = { lat, lon, name };
+    navFollowUser = false;
+    updateUseGpsButtonState();
+    if (navStartInputEl) {
+      navStartInputEl.value = name;
+    }
+    updateNavStartMarker();
+
+    if (triggerRoute && navDestination) {
+      startNavigationTo(
+        navDestination.lat,
+        navDestination.lon,
+        navDestination.name
+      );
+    } else if (navMap) {
+      navMap.setView([lat, lon], Math.max(navMap.getZoom(), 14), {
+        animate: true
+      });
+    }
+  }
+
+  function swapNavOriginAndDestination() {
+    hideNavSearchResults();
+
+    if (isCustomStart && navCustomStart && navDestination) {
+      const oldStart = navCustomStart;
+      const oldDest = navDestination;
+      navCustomStart = oldDest;
+      navDestination = oldStart;
+      if (navStartInputEl) navStartInputEl.value = navCustomStart.name;
+      if (navDestInputEl) navDestInputEl.value = navDestination.name;
+      if (btnNavClearSearch) btnNavClearSearch.hidden = false;
+      updateNavStartMarker();
+      startNavigationTo(navDestination.lat, navDestination.lon, navDestination.name);
+      return;
+    }
+
+    if (!isCustomStart && navDestination) {
+      const oldDest = navDestination;
+      isCustomStart = true;
+      navCustomStart = oldDest;
+      updateUseGpsButtonState();
+      if (navStartInputEl) navStartInputEl.value = navCustomStart.name;
+      updateNavStartMarker();
+
+      if (lastCoords) {
+        const gpsLabel = lastKnownLocation || 'Mevcut Konumum';
+        navDestination = {
+          lat: lastCoords.lat,
+          lon: lastCoords.lon,
+          name: gpsLabel
+        };
+        if (navDestInputEl) navDestInputEl.value = gpsLabel;
+        if (btnNavClearSearch) btnNavClearSearch.hidden = false;
+        startNavigationTo(navDestination.lat, navDestination.lon, navDestination.name);
+      } else {
+        navDestination = null;
+        if (navDestInputEl) navDestInputEl.value = '';
+        if (btnNavClearSearch) btnNavClearSearch.hidden = true;
+      }
+      return;
+    }
+
+    if (isCustomStart && navCustomStart && !navDestination) {
+      const movedToDest = navCustomStart;
+      isCustomStart = false;
+      navCustomStart = null;
+      navDestination = movedToDest;
+      updateUseGpsButtonState();
+      updateNavStartMarker();
+      if (navStartInputEl) navStartInputEl.value = 'Mevcut Konumum';
+      if (navDestInputEl) navDestInputEl.value = movedToDest.name;
+      if (btnNavClearSearch) btnNavClearSearch.hidden = false;
+      if (lastCoords) {
+        startNavigationTo(movedToDest.lat, movedToDest.lon, movedToDest.name);
+      }
     }
   }
 
@@ -3214,34 +3358,67 @@
       navDestination = dest;
       navActive = true;
       navCurrentStepIndex = navSteps.length > 1 ? 1 : 0;
-      navFollowUser = true;
-      if (btnNavRecenter) btnNavRecenter.hidden = true;
 
-      if (navSearchCardEl) navSearchCardEl.hidden = true;
-      if (navTurnCardEl) navTurnCardEl.hidden = false;
-      if (navBottomPanelEl) navBottomPanelEl.hidden = false;
-      showNavMapStatus('');
+      if (isCustomStart) {
+        // Özel başlangıç önizleme modu: arama kartı görünür kalsın, canlı GPS kadrajı bozmasın
+        navFollowUser = false;
+        if (btnNavRecenter) btnNavRecenter.hidden = false;
+        if (navSearchCardEl) navSearchCardEl.hidden = false;
+        if (navTurnCardEl) navTurnCardEl.hidden = true;
+        if (navBottomPanelEl) navBottomPanelEl.hidden = false;
+        if (navMiniBannerEl) navMiniBannerEl.hidden = true;
+        if (btnNav) btnNav.classList.add('is-active');
+        showNavMapStatus('');
 
-      drawNavRouteOnMap(navRouteCoords, dest);
-      updateNavVehicleMarker(fromLat, fromLon);
+        drawNavRouteOnMap(navRouteCoords, dest);
+        updateNavStartMarker();
 
-      if (!isReroute && navMap && navRouteLine) {
-        navMap.fitBounds(navRouteLine.getBounds(), { padding: [36, 36] });
-        setTimeout(() => {
-          if (navMap && navPageOpen && navActive && lastCoords && navFollowUser) {
-            navMap.setView([lastCoords.lat, lastCoords.lon], 16, {
-              animate: true
-            });
-          }
-        }, 1600);
-      }
+        const totalDist = typeof route.distance === 'number' ? route.distance : 0;
+        const totalDur = typeof route.duration === 'number' ? route.duration : 0;
+        if (navRemDistEl) navRemDistEl.textContent = formatNavDistanceShort(totalDist);
+        if (navRemTimeEl) navRemTimeEl.textContent = formatNavDurationTR(totalDur);
+        if (navEtaEl) navEtaEl.textContent = formatNavEta(totalDur);
 
-      updateNavGuidanceUI(fromLat, fromLon, 10);
+        if (navMap && navRouteLine) {
+          navMap.fitBounds(navRouteLine.getBounds(), { padding: [40, 40] });
+        }
+      } else {
+        navFollowUser = true;
+        if (btnNavRecenter) btnNavRecenter.hidden = true;
+        if (navSearchCardEl) navSearchCardEl.hidden = true;
+        if (navTurnCardEl) navTurnCardEl.hidden = false;
+        if (navBottomPanelEl) navBottomPanelEl.hidden = false;
+        showNavMapStatus('');
 
-      if (!isReroute) {
-        const firstStep = navSteps[navCurrentStepIndex];
-        const firstDesc = describeOsrmStepTR(firstStep);
-        speakNavTR(`Rota başlatıldı. ${firstDesc.action}`);
+        drawNavRouteOnMap(navRouteCoords, dest);
+        updateNavStartMarker();
+        updateNavVehicleMarker(fromLat, fromLon);
+
+        if (!isReroute && navMap && navRouteLine) {
+          navMap.fitBounds(navRouteLine.getBounds(), { padding: [36, 36] });
+          setTimeout(() => {
+            if (
+              navMap &&
+              navPageOpen &&
+              navActive &&
+              !isCustomStart &&
+              lastCoords &&
+              navFollowUser
+            ) {
+              navMap.setView([lastCoords.lat, lastCoords.lon], 16, {
+                animate: true
+              });
+            }
+          }, 1600);
+        }
+
+        updateNavGuidanceUI(fromLat, fromLon, 10);
+
+        if (!isReroute) {
+          const firstStep = navSteps[navCurrentStepIndex];
+          const firstDesc = describeOsrmStepTR(firstStep);
+          speakNavTR(`Rota başlatıldı. ${firstDesc.action}`);
+        }
       }
     } catch (_) {
       showNavMapStatus(
@@ -3253,14 +3430,24 @@
   }
 
   function startNavigationTo(lat, lon, name) {
-    if (!lastCoords) {
+    let fromLat;
+    let fromLon;
+
+    if (isCustomStart && navCustomStart) {
+      fromLat = navCustomStart.lat;
+      fromLon = navCustomStart.lon;
+    } else if (lastCoords) {
+      fromLat = lastCoords.lat;
+      fromLon = lastCoords.lon;
+    } else {
       showNavMapStatus(
-        'Mevcut GPS konumunuz henüz alınamadı. Açık alanda birkaç saniye bekleyin.'
+        'Mevcut GPS konumunuz henüz alınamadı. Başlangıç noktasını elle seçebilir veya GPS kilidi bekleyebilirsiniz.'
       );
       return;
     }
+
     navLastRerouteTime = Date.now();
-    calculateOsrmRoute(lastCoords.lat, lastCoords.lon, { lat, lon, name }, false);
+    calculateOsrmRoute(fromLat, fromLon, { lat, lon, name }, false);
   }
 
   function stopNavigation() {
@@ -3402,18 +3589,46 @@
     return results;
   }
 
-  async function searchPlaces(query) {
+  function buildLiveGpsOptionMarkup() {
+    return (
+      `<button type="button" class="np-result-item np-result-gps" data-use-gps="true">` +
+        `<svg class="icon icon-outline" viewBox="0 0 24 24" aria-hidden="true">` +
+          `<circle cx="12" cy="12" r="3"/>` +
+          `<path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>` +
+        `</svg>` +
+        `<span class="np-result-title">Mevcut Konumum (Canlı GPS)</span>` +
+      `</button>`
+    );
+  }
+
+  function showStartGpsOnlyDropdown() {
+    if (!navSearchResultsEl) return;
+    navSearchResultsEl.innerHTML = buildLiveGpsOptionMarkup();
+    navSearchResultsEl.hidden = false;
+  }
+
+  async function searchPlaces(query, field = navActiveField) {
     if (!navSearchResultsEl) return;
 
+    const isStartField = field === 'start';
+    const gpsPrefix = isStartField ? buildLiveGpsOptionMarkup() : '';
     const cleanQuery = typeof query === 'string' ? query.trim() : '';
-    if (cleanQuery.length < 2) {
-      hideNavSearchResults();
+
+    if (
+      cleanQuery.length < 2 ||
+      (isStartField && cleanQuery.toLocaleLowerCase('tr-TR') === 'mevcut konumum')
+    ) {
+      if (isStartField) {
+        showStartGpsOnlyDropdown();
+      } else {
+        hideNavSearchResults();
+      }
       return;
     }
 
     if (!navigator.onLine) {
       navSearchResultsEl.innerHTML =
-        '<div class="np-result-empty">Arama servisine ulaşılamadı</div>';
+        `${gpsPrefix}<div class="np-result-empty">Arama servisine ulaşılamadı</div>`;
       navSearchResultsEl.hidden = false;
       return;
     }
@@ -3425,7 +3640,7 @@
     navSearchAbortController = controller;
 
     navSearchResultsEl.innerHTML =
-      '<div class="np-result-empty">Aranıyor...</div>';
+      `${gpsPrefix}<div class="np-result-empty">Aranıyor...</div>`;
     navSearchResultsEl.hidden = false;
 
     let results = [];
@@ -3485,20 +3700,23 @@
         photonFailed && nominatimFailed
           ? 'Arama servisine ulaşılamadı'
           : 'Sonuç bulunamadı';
-      navSearchResultsEl.innerHTML = `<div class="np-result-empty">${msg}</div>`;
+      navSearchResultsEl.innerHTML =
+        `${gpsPrefix}<div class="np-result-empty">${msg}</div>`;
       navSearchResultsEl.hidden = false;
       return;
     }
 
-    navSearchResultsEl.innerHTML = results
-      .map(
-        (item) =>
-          `<button type="button" class="np-result-item" data-lat="${item.lat}" data-lon="${item.lon}" data-name="${escapeHtml(item.title)}">` +
-            `<span class="np-result-title">${escapeHtml(item.title)}</span>` +
-            `<span class="np-result-sub">${escapeHtml(item.sub)}</span>` +
-          `</button>`
-      )
-      .join('');
+    navSearchResultsEl.innerHTML =
+      gpsPrefix +
+      results
+        .map(
+          (item) =>
+            `<button type="button" class="np-result-item" data-lat="${item.lat}" data-lon="${item.lon}" data-name="${escapeHtml(item.title)}">` +
+              `<span class="np-result-title">${escapeHtml(item.title)}</span>` +
+              `<span class="np-result-sub">${escapeHtml(item.sub)}</span>` +
+            `</button>`
+        )
+        .join('');
     navSearchResultsEl.hidden = false;
   }
 
@@ -3520,11 +3738,7 @@
       navHistoryPushed = false;
     }
 
-    if (navOriginTextEl) {
-      navOriginTextEl.textContent = lastKnownLocation
-        ? `Mevcut Konumum · ${lastKnownLocation}`
-        : 'Mevcut Konumum';
-    }
+    updateUseGpsButtonState();
 
     if (!navigator.onLine) {
       showNavMapStatus(
@@ -3537,10 +3751,13 @@
     requestAnimationFrame(() => {
       if (initNavMapIfNeeded()) {
         navMap.invalidateSize();
+        updateNavStartMarker();
         setTimeout(() => {
           if (navMap && navPageOpen) {
             navMap.invalidateSize();
-            if (lastCoords && navFollowUser) {
+            if (isCustomStart && navActive && navRouteLine) {
+              navMap.fitBounds(navRouteLine.getBounds(), { padding: [40, 40] });
+            } else if (lastCoords && navFollowUser && !isCustomStart) {
               updateNavVehicleMarker(lastCoords.lat, lastCoords.lon);
             }
           }
@@ -3603,8 +3820,66 @@
       });
     }
 
+    if (navStartInputEl) {
+      const triggerStartSearch = () => {
+        navActiveField = 'start';
+        if (navSearchDebounceTimer) clearTimeout(navSearchDebounceTimer);
+        searchPlaces(navStartInputEl.value, 'start');
+      };
+
+      navStartInputEl.addEventListener('focus', () => {
+        navActiveField = 'start';
+        try {
+          navStartInputEl.select();
+        } catch (_) {
+          // Sessizce geç
+        }
+        showStartGpsOnlyDropdown();
+      });
+
+      navStartInputEl.addEventListener('click', () => {
+        navActiveField = 'start';
+        if (!navSearchResultsEl || navSearchResultsEl.hidden) {
+          showStartGpsOnlyDropdown();
+        }
+      });
+
+      navStartInputEl.addEventListener('input', () => {
+        navActiveField = 'start';
+        if (navSearchDebounceTimer) clearTimeout(navSearchDebounceTimer);
+        const q = navStartInputEl.value.trim();
+        if (q.length < 2) {
+          showStartGpsOnlyDropdown();
+          return;
+        }
+        navSearchDebounceTimer = setTimeout(() => {
+          searchPlaces(q, 'start');
+        }, NAV_SEARCH_DEBOUNCE_MS);
+      });
+
+      navStartInputEl.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          triggerStartSearch();
+        }
+      });
+
+      navStartInputEl.addEventListener('search', triggerStartSearch);
+    }
+
+    if (btnNavUseGps) {
+      btnNavUseGps.addEventListener('click', () => {
+        useLiveGpsStart(true);
+      });
+    }
+
+    if (btnNavSwap) {
+      btnNavSwap.addEventListener('click', swapNavOriginAndDestination);
+    }
+
     if (navDestInputEl) {
       const triggerImmediateSearch = () => {
+        navActiveField = 'dest';
         if (navSearchDebounceTimer) clearTimeout(navSearchDebounceTimer);
         const q = navDestInputEl.value.trim();
         if (btnNavClearSearch) btnNavClearSearch.hidden = q.length === 0;
@@ -3612,10 +3887,15 @@
           hideNavSearchResults();
           return;
         }
-        searchPlaces(q);
+        searchPlaces(q, 'dest');
       };
 
+      navDestInputEl.addEventListener('focus', () => {
+        navActiveField = 'dest';
+      });
+
       navDestInputEl.addEventListener('input', () => {
+        navActiveField = 'dest';
         const q = navDestInputEl.value.trim();
         if (btnNavClearSearch) btnNavClearSearch.hidden = q.length === 0;
         if (navSearchDebounceTimer) clearTimeout(navSearchDebounceTimer);
@@ -3624,7 +3904,7 @@
           return;
         }
         navSearchDebounceTimer = setTimeout(() => {
-          searchPlaces(q);
+          searchPlaces(q, 'dest');
         }, NAV_SEARCH_DEBOUNCE_MS);
       });
 
@@ -3642,6 +3922,7 @@
 
     if (btnNavClearSearch) {
       btnNavClearSearch.addEventListener('click', () => {
+        navActiveField = 'dest';
         if (navDestInputEl) {
           navDestInputEl.value = '';
           navDestInputEl.focus();
@@ -3655,14 +3936,29 @@
       navSearchResultsEl.addEventListener('click', (e) => {
         const item = e.target.closest('.np-result-item');
         if (!item) return;
+
+        if (item.dataset.useGps === 'true') {
+          useLiveGpsStart(true);
+          return;
+        }
+
         const lat = Number.parseFloat(item.dataset.lat);
         const lon = Number.parseFloat(item.dataset.lon);
-        const name = item.dataset.name || 'Hedef';
+        const name = item.dataset.name || 'Konum';
         if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
-        if (navDestInputEl) navDestInputEl.value = name;
-        if (btnNavClearSearch) btnNavClearSearch.hidden = false;
+
         hideNavSearchResults();
-        startNavigationTo(lat, lon, name);
+
+        if (navActiveField === 'start') {
+          setCustomStartPoint(lat, lon, name, true);
+          if (!navDestination && navDestInputEl) {
+            navDestInputEl.focus();
+          }
+        } else {
+          if (navDestInputEl) navDestInputEl.value = name;
+          if (btnNavClearSearch) btnNavClearSearch.hidden = false;
+          startNavigationTo(lat, lon, name);
+        }
       });
     }
 
@@ -4079,7 +4375,7 @@
     if (navMap) {
       updateNavVehicleMarker(latitude, longitude);
     }
-    if (navActive) {
+    if (navActive && !isCustomStart) {
       updateNavGuidanceUI(latitude, longitude, accuracy);
     }
 

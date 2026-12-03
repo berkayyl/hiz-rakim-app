@@ -2400,8 +2400,7 @@ body {
   background-color: var(--surface);
   border: 1px solid var(--border);
   border-radius: 16px;
-  padding: 8px 12px;
-  gap: 6px;
+  padding: 8px 10px 8px 12px;
   flex-shrink: 0;
   overflow: visible;
   z-index: 3000;
@@ -2411,11 +2410,26 @@ body {
   display: none;
 }
 
+.np-search-grid {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
+.np-search-fields {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
 .np-origin-row,
 .np-dest-row {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
   min-height: 32px;
 }
 
@@ -2442,16 +2456,7 @@ body {
   flex-shrink: 0;
 }
 
-.np-origin-text {
-  font-size: 0.82rem;
-  font-weight: 600;
-  color: var(--text-secondary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.np-dest-input {
+.np-field-input {
   flex: 1;
   min-width: 0;
   background: transparent;
@@ -2459,16 +2464,17 @@ body {
   outline: none;
   color: var(--text-primary);
   font-family: inherit;
-  font-size: 0.92rem;
+  font-size: 0.9rem;
   font-weight: 600;
   user-select: text;
   -webkit-user-select: text;
 }
 
-.np-dest-input::placeholder {
+.np-field-input::placeholder {
   color: var(--text-muted);
 }
 
+.np-gps-btn,
 .np-clear-btn {
   display: inline-flex;
   align-items: center;
@@ -2476,20 +2482,60 @@ body {
   width: 28px;
   height: 28px;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.06);
-  border: none;
-  color: var(--text-secondary);
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid transparent;
+  color: var(--text-muted);
   cursor: pointer;
   flex-shrink: 0;
+  transition: color 0.2s ease, border-color 0.2s ease, background-color 0.2s ease, transform 0.12s ease;
+}
+
+.np-gps-btn[aria-pressed="true"] {
+  color: var(--accent);
+  background-color: var(--accent-soft);
+  border-color: var(--accent-border);
+}
+
+.np-gps-btn:active,
+.np-clear-btn:active,
+.np-swap-btn:active {
+  transform: scale(0.92);
 }
 
 .np-clear-btn[hidden] {
   display: none;
 }
 
+.np-gps-btn .icon,
 .np-clear-btn .icon {
   width: 14px;
   height: 14px;
+}
+
+.np-swap-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background-color: #06090e;
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: border-color 0.2s ease, color 0.2s ease, transform 0.15s ease;
+}
+
+.np-swap-btn:hover,
+.np-swap-btn:active {
+  border-color: var(--accent-border);
+  color: var(--accent);
+}
+
+.np-swap-btn .icon {
+  width: 16px;
+  height: 16px;
 }
 
 .np-results,
@@ -2533,6 +2579,24 @@ body {
 
 .np-result-item:active {
   background-color: var(--accent-soft);
+}
+
+.np-result-gps {
+  flex-direction: row;
+  align-items: center;
+  gap: 9px;
+  background-color: #050a10;
+}
+
+.np-result-gps .icon {
+  width: 16px;
+  height: 16px;
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.np-result-gps .np-result-title {
+  color: var(--accent);
 }
 
 .np-result-title {
@@ -2752,9 +2816,19 @@ body {
   transition: transform 0.25s ease;
 }
 
+.nav-start-marker,
 .nav-dest-marker {
   background: transparent;
   border: none;
+}
+
+.nav-start-pin {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background-color: #000000;
+  border: 3.5px solid var(--accent);
+  box-shadow: 0 0 12px var(--accent-glow), inset 0 0 0 3px #000000, inset 0 0 0 6px #ffffff;
 }
 
 .nav-dest-pin {

@@ -20,7 +20,7 @@
 
   <title>Telemetrix</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
-  <link rel="stylesheet" href="style.css?v=25">
+  <link rel="stylesheet" href="style.css?v=26">
 </head>
 <body>
   <div class="app" id="app">
@@ -654,23 +654,60 @@
 
     <!-- Başlangıç / Varış Arama Kartı -->
     <div class="np-search-card" id="nav-search-card">
-      <div class="np-origin-row">
-        <span class="np-dot-origin" aria-hidden="true"></span>
-        <span class="np-origin-text" id="nav-origin-text">Mevcut Konumum</span>
-      </div>
-      <div class="np-dest-row">
-        <span class="np-dot-dest" aria-hidden="true"></span>
-        <input
-          type="search"
-          class="np-dest-input"
-          id="nav-dest-input"
-          autocomplete="off"
-          placeholder="Hedef ara veya haritaya dokun..."
-          aria-label="Varış noktası ara"
+      <div class="np-search-grid">
+        <div class="np-search-fields">
+          <div class="np-origin-row">
+            <span class="np-dot-origin" aria-hidden="true"></span>
+            <input
+              type="search"
+              class="np-field-input"
+              id="nav-start-input"
+              value="Mevcut Konumum"
+              autocomplete="off"
+              placeholder="Başlangıç ara veya haritaya dokun..."
+              aria-label="Başlangıç noktası"
+            >
+            <button
+              type="button"
+              class="np-gps-btn"
+              id="nav-use-gps-btn"
+              aria-pressed="true"
+              aria-label="Mevcut GPS konumumu kullan"
+              title="Mevcut Konumum (Canlı GPS)"
+            >
+              <svg class="icon icon-outline" viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="12" cy="12" r="3"/>
+                <path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>
+              </svg>
+            </button>
+          </div>
+          <div class="np-dest-row">
+            <span class="np-dot-dest" aria-hidden="true"></span>
+            <input
+              type="search"
+              class="np-field-input"
+              id="nav-dest-input"
+              autocomplete="off"
+              placeholder="Hedef ara veya haritaya dokun..."
+              aria-label="Varış noktası ara"
+            >
+            <button type="button" class="np-clear-btn" id="btn-nav-clear-search" aria-label="Aramayı temizle" hidden>
+              <svg class="icon icon-outline" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M18 6L6 18M6 6l12 12"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          class="np-swap-btn"
+          id="nav-swap-btn"
+          aria-label="Başlangıç ve varış noktalarını yer değiştir"
+          title="Yer Değiştir"
         >
-        <button type="button" class="np-clear-btn" id="btn-nav-clear-search" aria-label="Aramayı temizle" hidden>
           <svg class="icon icon-outline" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M18 6L6 18M6 6l12 12"/>
+            <path d="M7 4v16M3 8l4-4 4 4M17 20V4M13 16l4 4 4-4"/>
           </svg>
         </button>
       </div>
@@ -732,6 +769,6 @@
   </section>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" defer crossorigin=""></script>
-  <script src="app.js?v=25" defer></script>
+  <script src="app.js?v=26" defer></script>
 </body>
 </html>
