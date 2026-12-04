@@ -1,10 +1,10 @@
-const CACHE_NAME = 'telemetrix-v27';
+const CACHE_NAME = 'telemetrix-v28';
 
 const APP_SHELL_ASSETS = [
   './',
   './index.html',
-  './style.css?v=27',
-  './app.js?v=27',
+  './style.css?v=28',
+  './app.js?v=28',
   './manifest.json',
   './icon.svg',
   './icon-192.png',

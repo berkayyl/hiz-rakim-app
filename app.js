@@ -10,6 +10,8 @@
   const PERF_BEST_STORAGE_KEY = 'telemetrix_best_0_100_sec';
   const THEME_STORAGE_KEY = 'telemetrix_theme';
   const TRIPS_STORAGE_KEY = 'telemetrix_saved_trips';
+  const ACTIVE_SESSION_STORAGE_KEY = 'telemetrix_active_session';
+  const SESSION_BACKUP_INTERVAL_MS = 3000; // Her 3 saniyede bir aktif oturum yedekleme
   const NAV_VOICE_STORAGE_KEY = 'telemetrix_nav_voice';
   const NAV_STEP_ARRIVE_M = 35; // Manevra geçiş mesafesi
   const NAV_OFF_ROUTE_M = 60; // Rotadan sapma eşiği
@@ -322,6 +324,7 @@
   let replayVehicleMarker = null;
   let pendingLaunchTrip = null; // İkili görüntüleme seçim modalında bekleyen yolculuk
   let replayOpenedFromTrips = false;
+  let pendingRestoredNav = null; // Yenileme sonrası GPS kilidiyle geri yüklenecek aktif rota
 
   let wakeLockSentinel = null;
   let wakeLockWanted = true;
@@ -3789,6 +3792,7 @@
     savedTrips.unshift(newTrip);
     if (persistSavedTrips()) {
       selectedTripId = newTrip.id;
+      clearActiveSessionBackup();
       closeSaveTripModal();
       renderTripsPage();
       showTripsFeedback(`"${tripName}" yolculuk günlüğüne kaydedildi.`);
@@ -5298,6 +5302,201 @@
     });
   }
 
+  // ===== Otomatik Aktif Oturum Koruma (localStorage Yedekleme & Geri Yükleme) =====
+  function hasActiveSessionToBackup() {
+    return (
+      tripStartTime !== null ||
+      activeSessionStartTime !== null ||
+      activeSessionPoints.length > 0 ||
+      elevationPoints.length > 0 ||
+      (navActive && navDestination !== null)
+    );
+  }
+
+  function saveActiveSessionBackup() {
+    if (!hasActiveSessionToBackup()) return;
+
+    const payload = {
+      v: 28,
+      savedAt: Date.now(),
+      startTime: tripStartTime !== null ? tripStartTime : activeSessionStartTime,
+      activeSessionStartTime,
+      distance: activeSessionDistanceM,
+      maxSpeed: Math.max(tripMaxSpeedKmh, activeSessionMaxSpeedKmh),
+      totalClimbM: activeSessionTotalClimbM,
+      tripMaxAltitude,
+      tripMinAltitude,
+      startAltitude,
+      smoothedAltitude,
+      elevationCumDistM,
+      elevationPoints: compactTripPoints(elevationPoints, 600),
+      points: compactTripPoints(activeSessionPoints, SAVED_TRIP_MAX_POINTS),
+      navDestination: navActive && navDestination ? navDestination : null,
+      isCustomStart: Boolean(isCustomStart),
+      navCustomStart: isCustomStart && navCustomStart ? navCustomStart : null,
+      keepAwake: Boolean(wakeLockWanted)
+    };
+
+    try {
+      window.localStorage.setItem(
+        ACTIVE_SESSION_STORAGE_KEY,
+        JSON.stringify(payload)
+      );
+    } catch (_) {
+      // Depolama kotası dolarsa nokta sayısını azaltarak temel verileri koru
+      try {
+        payload.points = compactTripPoints(activeSessionPoints, 300);
+        payload.elevationPoints = compactTripPoints(elevationPoints, 150);
+        window.localStorage.setItem(
+          ACTIVE_SESSION_STORAGE_KEY,
+          JSON.stringify(payload)
+        );
+      } catch (__) {
+        // Sessizce geç
+      }
+    }
+  }
+
+  function clearActiveSessionBackup() {
+    pendingRestoredNav = null;
+    try {
+      window.localStorage.removeItem(ACTIVE_SESSION_STORAGE_KEY);
+    } catch (_) {
+      // Sessizce geç
+    }
+  }
+
+  function restoreActiveSession() {
+    let raw = null;
+    try {
+      raw = window.localStorage.getItem(ACTIVE_SESSION_STORAGE_KEY);
+    } catch (_) {
+      return;
+    }
+    if (!raw) return;
+
+    let data = null;
+    try {
+      data = JSON.parse(raw);
+    } catch (_) {
+      clearActiveSessionBackup();
+      return;
+    }
+    if (!data || typeof data !== 'object') return;
+
+    if (typeof data.keepAwake === 'boolean') {
+      wakeLockWanted = data.keepAwake;
+    }
+
+    if (typeof data.startTime === 'number' && Number.isFinite(data.startTime)) {
+      tripStartTime = data.startTime;
+    }
+    if (
+      typeof data.activeSessionStartTime === 'number' &&
+      Number.isFinite(data.activeSessionStartTime)
+    ) {
+      activeSessionStartTime = data.activeSessionStartTime;
+    } else if (tripStartTime !== null) {
+      activeSessionStartTime = tripStartTime;
+    }
+
+    if (typeof data.distance === 'number' && Number.isFinite(data.distance) && data.distance >= 0) {
+      activeSessionDistanceM = data.distance;
+    }
+    if (typeof data.maxSpeed === 'number' && Number.isFinite(data.maxSpeed) && data.maxSpeed >= 0) {
+      tripMaxSpeedKmh = Math.round(data.maxSpeed);
+      activeSessionMaxSpeedKmh = Math.round(data.maxSpeed);
+    }
+    if (typeof data.totalClimbM === 'number' && Number.isFinite(data.totalClimbM) && data.totalClimbM >= 0) {
+      activeSessionTotalClimbM = data.totalClimbM;
+    }
+    if (typeof data.tripMaxAltitude === 'number' && Number.isFinite(data.tripMaxAltitude)) {
+      tripMaxAltitude = Math.round(data.tripMaxAltitude);
+    }
+    if (typeof data.tripMinAltitude === 'number' && Number.isFinite(data.tripMinAltitude)) {
+      tripMinAltitude = Math.round(data.tripMinAltitude);
+    }
+    if (typeof data.startAltitude === 'number' && Number.isFinite(data.startAltitude)) {
+      startAltitude = Math.round(data.startAltitude);
+    }
+    if (typeof data.smoothedAltitude === 'number' && Number.isFinite(data.smoothedAltitude)) {
+      smoothedAltitude = data.smoothedAltitude;
+      activeSessionClimbAnchorAlt = data.smoothedAltitude;
+      if (altitudeValueEl) {
+        altitudeValueEl.textContent = formatAltitude(Math.round(smoothedAltitude));
+      }
+    }
+    if (typeof data.elevationCumDistM === 'number' && Number.isFinite(data.elevationCumDistM)) {
+      elevationCumDistM = data.elevationCumDistM;
+    }
+
+    if (Array.isArray(data.points) && data.points.length > 0) {
+      activeSessionPoints = data.points.filter(
+        (p) =>
+          p &&
+          typeof p.lat === 'number' &&
+          typeof p.lon === 'number' &&
+          Number.isFinite(p.lat) &&
+          Number.isFinite(p.lon)
+      );
+    }
+
+    if (Array.isArray(data.elevationPoints) && data.elevationPoints.length > 0) {
+      elevationPoints = data.elevationPoints.filter(
+        (p) => p && typeof p.alt === 'number' && Number.isFinite(p.alt)
+      );
+    }
+
+    // Aktif navigasyon hedefini geri yükle
+    if (
+      data.navDestination &&
+      typeof data.navDestination.lat === 'number' &&
+      typeof data.navDestination.lon === 'number'
+    ) {
+      navDestination = data.navDestination;
+      if (navDestInputEl) navDestInputEl.value = navDestination.name || '';
+      if (btnNavClearSearch) btnNavClearSearch.hidden = !navDestination.name;
+
+      if (
+        data.isCustomStart &&
+        data.navCustomStart &&
+        typeof data.navCustomStart.lat === 'number' &&
+        typeof data.navCustomStart.lon === 'number'
+      ) {
+        isCustomStart = true;
+        navCustomStart = data.navCustomStart;
+        if (navStartInputEl) navStartInputEl.value = navCustomStart.name || '';
+        updateUseGpsButtonState();
+      }
+
+      pendingRestoredNav = {
+        dest: navDestination,
+        isCustomStart,
+        customStart: navCustomStart
+      };
+    }
+
+    renderTripMetrics();
+    renderElevationUI();
+    updateLiveSessionSummary();
+  }
+
+  function setupSessionAutoBackup() {
+    setInterval(() => {
+      saveActiveSessionBackup();
+    }, SESSION_BACKUP_INTERVAL_MS);
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') {
+        saveActiveSessionBackup();
+      }
+    });
+
+    window.addEventListener('pagehide', () => {
+      saveActiveSessionBackup();
+    });
+  }
+
   // ===== Dijital Kadran Yayı (SVG Arc Gauge) =====
   function initSpeedGauge() {
     if (!speedGaugeProgressEl) return;
@@ -5588,6 +5787,7 @@
     renderTripMetrics();
     resetElevationProfile();
     resetActiveSession();
+    clearActiveSessionBackup();
 
     // Kısa dokunsal/görsel geri bildirim
     btnResetTrip.classList.add('flash-active');
@@ -5679,6 +5879,21 @@
     updateIceWarning();
 
     // Uygulama içi navigasyon harita ve adım takibi
+    if (pendingRestoredNav && navigator.onLine && !navIsRouting) {
+      const restored = pendingRestoredNav;
+      pendingRestoredNav = null;
+      if (restored.isCustomStart && restored.customStart) {
+        calculateOsrmRoute(
+          restored.customStart.lat,
+          restored.customStart.lon,
+          restored.dest,
+          false
+        );
+      } else {
+        calculateOsrmRoute(latitude, longitude, restored.dest, false);
+      }
+    }
+
     if (navMap) {
       updateNavVehicleMarker(latitude, longitude);
     }
@@ -5833,6 +6048,12 @@
       }
     });
 
+    window.addEventListener('focus', () => {
+      if (document.visibilityState === 'visible' && wakeLockWanted && !wakeLockSentinel) {
+        requestWakeLock();
+      }
+    });
+
     btnWakeLock.addEventListener('click', () => {
       wakeLockWanted = !wakeLockWanted;
       if (wakeLockWanted) {
@@ -5840,6 +6061,7 @@
       } else {
         releaseWakeLock();
       }
+      saveActiveSessionBackup();
     });
   }
 
@@ -5958,6 +6180,8 @@
     setupTripsPage();
     setupGpxAndReplayControls();
     setupWeatherPage();
+    restoreActiveSession();
+    setupSessionAutoBackup();
     startClockAndTripTicker();
     setupWakeLock();
     setupFullscreen();
@@ -5966,5 +6190,9 @@
     startGpsWatch();
   }
 
-  init();
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
 })();
