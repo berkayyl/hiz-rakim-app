@@ -20,7 +20,7 @@
 
   <title>Telemetrix</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
-  <link rel="stylesheet" href="style.css?v=26">
+  <link rel="stylesheet" href="style.css?v=27">
 </head>
 <body>
   <div class="app" id="app">
@@ -498,7 +498,12 @@
 
       <div class="tp-title">YOLCULUK GÜNLÜĞÜ</div>
 
-      <div class="tp-count-pill" id="trips-count-badge">0 kayıt</div>
+      <button type="button" class="tp-gpx-open-btn" id="btn-trips-open-gpx" aria-label="GPX dosyası aç" title="GPX Aç (.gpx)">
+        <svg class="icon icon-outline" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12"/>
+        </svg>
+        <span>GPX Aç</span>
+      </button>
     </header>
 
     <div class="tp-content" id="trips-content">
@@ -510,7 +515,10 @@
           </svg>
           <span>MEVCUT SÜRÜŞÜ KAYDET</span>
         </button>
-        <div class="tp-live-summary" id="tp-live-summary">Canlı oturum: 0.0 km · 00:00:00 · 0 nokta</div>
+        <div class="tp-live-meta-row">
+          <div class="tp-live-summary" id="tp-live-summary">Canlı oturum: 0.0 km · 00:00:00 · 0 nokta</div>
+          <span class="tp-count-inline" id="trips-count-badge">0 kayıt</span>
+        </div>
         <div class="tp-feedback" id="trips-feedback" role="status" hidden></div>
       </div>
 
@@ -561,18 +569,34 @@
         </div>
 
         <div class="tp-actions">
-          <button type="button" class="tp-action-btn tp-action-primary" id="btn-trip-gpx">
+          <button type="button" class="tp-action-btn tp-action-primary tp-action-span2" id="btn-trip-open-route">
             <svg class="icon icon-outline" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/>
+              <path d="M3 11l18-8-8 18-2.5-7.5L3 11z"/>
             </svg>
-            <span>GPX İNDİR</span>
+            <span>ROTAYI AÇ</span>
+          </button>
+
+          <button type="button" class="tp-action-btn" id="btn-trip-gpx">
+            <svg class="icon icon-outline" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8M16 6l-4-4-4 4M12 2v13"/>
+            </svg>
+            <span>GPX PAYLAŞ</span>
+          </button>
+
+          <button type="button" class="tp-action-btn" id="btn-trip-png">
+            <svg class="icon icon-outline" viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="3" y="3" width="18" height="18" rx="2"/>
+              <circle cx="8.5" cy="8.5" r="1.5"/>
+              <path d="M21 15l-5-5L5 21"/>
+            </svg>
+            <span>KARNE (PNG)</span>
           </button>
 
           <button type="button" class="tp-action-btn" id="btn-trip-inspect">
             <svg class="icon icon-outline" viewBox="0 0 24 24" aria-hidden="true">
               <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>
             </svg>
-            <span>İNCELE</span>
+            <span>ARAZİ</span>
           </button>
 
           <button type="button" class="tp-action-btn tp-action-danger" id="btn-trip-delete">
@@ -640,17 +664,56 @@
         <svg class="icon icon-outline" viewBox="0 0 24 24" aria-hidden="true">
           <path d="M19 12H5M12 19l-7-7 7-7"/>
         </svg>
-        <span>Kokpit</span>
+        <span id="nav-back-label">Kokpit</span>
       </button>
 
-      <div class="np-title">NAVİGASYON</div>
+      <div class="np-title" id="nav-page-title">NAVİGASYON</div>
 
-      <button type="button" class="np-voice-btn" id="nav-voice-btn" aria-pressed="true" aria-label="Sesli yönlendirme" title="Sesli Yönlendirme">
-        <svg class="icon icon-outline" id="nav-voice-icon" viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M11 5L6 9H2v6h4l5 4V5zM15.54 8.46a5 5 0 0 1 0 7.07M19.07 4.93a10 10 0 0 1 0 14.14"/>
-        </svg>
-      </button>
+      <div class="np-header-actions">
+        <button type="button" class="tp-gpx-open-btn" id="btn-nav-open-gpx" aria-label="GPX dosyası aç" title="GPX Aç (.gpx)">
+          <svg class="icon icon-outline" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12"/>
+          </svg>
+          <span>GPX</span>
+        </button>
+
+        <button type="button" class="np-voice-btn" id="nav-voice-btn" aria-pressed="true" aria-label="Sesli yönlendirme" title="Sesli Yönlendirme">
+          <svg class="icon icon-outline" id="nav-voice-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M11 5L6 9H2v6h4l5 4V5zM15.54 8.46a5 5 0 0 1 0 7.07M19.07 4.93a10 10 0 0 1 0 14.14"/>
+          </svg>
+        </button>
+      </div>
     </header>
+
+    <!-- Telemetri İnceleme Üst Yolculuk Karnesi Şeridi (Yalnızca İnceleme Modunda) -->
+    <div class="rp-scorecard" id="replay-scorecard" data-collapsed="false" hidden>
+      <button type="button" class="rp-scorecard-toggle" id="btn-replay-scorecard-toggle" aria-expanded="true">
+        <span class="rp-scorecard-title" id="replay-trip-title">Yolculuk Karnesi</span>
+        <span class="rp-scorecard-chevron" aria-hidden="true">▾</span>
+      </button>
+      <div class="rp-scorecard-grid" id="replay-scorecard-grid">
+        <div class="rp-sc-item">
+          <span class="rp-sc-label">MESAFE</span>
+          <span class="rp-sc-val" id="rp-sc-dist">0.0 km</span>
+        </div>
+        <div class="rp-sc-item">
+          <span class="rp-sc-label">SÜRÜŞ / MOLA</span>
+          <span class="rp-sc-val" id="rp-sc-time">00:00 / 00:00</span>
+        </div>
+        <div class="rp-sc-item">
+          <span class="rp-sc-label">ORT. HIZ</span>
+          <span class="rp-sc-val" id="rp-sc-avg">0 km/s</span>
+        </div>
+        <div class="rp-sc-item">
+          <span class="rp-sc-label">MAKS HIZ</span>
+          <span class="rp-sc-val" id="rp-sc-max">0 km/s</span>
+        </div>
+        <div class="rp-sc-item">
+          <span class="rp-sc-label">MAKS RAKIM</span>
+          <span class="rp-sc-val" id="rp-sc-ele">—</span>
+        </div>
+      </div>
+    </div>
 
     <!-- Başlangıç / Varış Arama Kartı -->
     <div class="np-search-card" id="nav-search-card">
@@ -766,9 +829,113 @@
 
       <button type="button" class="np-stop-btn" id="btn-nav-stop">ROTAYI BİTİR</button>
     </div>
+
+    <!-- Alt Telemetri Oynatıcı Kartı (Yalnızca İnceleme Modunda) -->
+    <div class="rp-player" id="replay-player" hidden>
+      <div class="rp-live-grid">
+        <div class="rp-live-box">
+          <span class="rp-live-label">SAAT</span>
+          <span class="rp-live-val" id="rp-cur-time">—</span>
+        </div>
+        <div class="rp-live-box">
+          <span class="rp-live-label">HIZ</span>
+          <span class="rp-live-val" id="rp-cur-speed">0 km/s</span>
+        </div>
+        <div class="rp-live-box">
+          <span class="rp-live-label">RAKIM</span>
+          <span class="rp-live-val" id="rp-cur-ele">—</span>
+        </div>
+        <div class="rp-live-box">
+          <span class="rp-live-label">MESAFE</span>
+          <span class="rp-live-val" id="rp-cur-dist">0.0 km</span>
+        </div>
+      </div>
+
+      <div class="rp-chart-wrap" id="replay-chart-wrap" aria-label="Senkronize hız ve rakım grafiği">
+        <svg class="rp-chart-svg" id="replay-chart-svg"></svg>
+      </div>
+
+      <input
+        type="range"
+        class="rp-slider"
+        id="replay-slider"
+        min="0"
+        max="0"
+        value="0"
+        step="1"
+        aria-label="Zaman çizelgesi"
+      >
+
+      <div class="rp-controls">
+        <button type="button" class="rp-ctrl-btn rp-ctrl-play" id="btn-replay-play" aria-label="Oynat veya duraklat">
+          <svg class="icon icon-outline" id="replay-play-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M7 4l13 8-13 8V4z"/>
+          </svg>
+        </button>
+
+        <button type="button" class="rp-ctrl-btn rp-ctrl-speed" id="btn-replay-speed" title="Oynatma hızı">1x</button>
+
+        <button type="button" class="rp-ctrl-btn" id="btn-replay-png" title="Karne görseli (PNG)">
+          <svg class="icon icon-outline" viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="3" y="3" width="18" height="18" rx="2"/>
+            <circle cx="8.5" cy="8.5" r="1.5"/>
+            <path d="M21 15l-5-5L5 21"/>
+          </svg>
+          <span>PNG</span>
+        </button>
+
+        <button type="button" class="rp-ctrl-btn" id="btn-replay-gmaps" title="Google Haritalar'da aç">
+          <svg class="icon icon-outline" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6M15 3h6v6M10 14L21 3"/>
+          </svg>
+          <span>Maps</span>
+        </button>
+
+        <button type="button" class="rp-ctrl-btn rp-ctrl-close" id="btn-replay-close">İNCELEMEYİ KAPAT</button>
+      </div>
+    </div>
   </section>
 
+  <!-- Gizli GPX Dosya Yükleyici -->
+  <input type="file" id="gpx-file-input" accept=".gpx,application/gpx+xml,text/xml" hidden>
+
+  <!-- İkili Görüntüleme Seçimi Kartı (AMOLED Modal) -->
+  <div class="tp-modal-backdrop" id="route-launch-modal" role="dialog" aria-modal="true" aria-labelledby="route-launch-title" hidden>
+    <div class="tp-modal-card rl-modal-card">
+      <div class="rl-header">
+        <h3 class="tp-modal-title" id="route-launch-title">Rotayı Nasıl Açmak İstersiniz?</h3>
+        <p class="tp-modal-sub" id="route-launch-sub">-</p>
+      </div>
+
+      <button type="button" class="rl-option-btn rl-option-primary" id="btn-launch-telemetrix">
+        <span class="rl-option-icon">
+          <svg class="icon icon-outline" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M3 12h4l3-8 4 16 3-8h4"/>
+          </svg>
+        </span>
+        <span class="rl-option-body">
+          <span class="rl-option-title">Telemetrix'te Detaylı İncele</span>
+          <span class="rl-option-desc">Saat, anlık hız, rakım grafiği ve zaman çubuğuyla tam analiz</span>
+        </span>
+      </button>
+
+      <button type="button" class="rl-option-btn" id="btn-launch-gmaps">
+        <span class="rl-option-icon">
+          <svg class="icon icon-outline" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6M15 3h6v6M10 14L21 3"/>
+          </svg>
+        </span>
+        <span class="rl-option-body">
+          <span class="rl-option-title">Google Haritalar'da Aç</span>
+          <span class="rl-option-desc">Sadece güzergah çizgisi ve yol tarifi açılır; saat, hız ve rakım verileri görünmez</span>
+        </span>
+      </button>
+
+      <button type="button" class="tp-modal-btn" id="btn-cancel-route-launch">Vazgeç</button>
+    </div>
+  </div>
+
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" defer crossorigin=""></script>
-  <script src="app.js?v=26" defer></script>
+  <script src="app.js?v=27" defer></script>
 </body>
 </html>

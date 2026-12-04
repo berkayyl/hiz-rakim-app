@@ -1873,18 +1873,46 @@ body {
   text-overflow: ellipsis;
 }
 
-.tp-count-pill {
+.tp-gpx-open-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: 5px;
   min-height: 36px;
   padding: 6px 11px;
-  background-color: var(--surface);
-  border: 1px solid var(--border);
+  background-color: var(--accent-soft);
+  border: 1px solid var(--accent-border);
   border-radius: var(--radius-pill);
+  color: var(--accent);
+  font-family: inherit;
   font-size: 0.76rem;
   font-weight: 700;
-  color: var(--text-secondary);
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: transform 0.12s ease, border-color 0.2s ease;
+}
+
+.tp-gpx-open-btn .icon {
+  width: 14px;
+  height: 14px;
+}
+
+.tp-gpx-open-btn:active {
+  transform: scale(0.95);
+}
+
+.tp-live-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tp-count-inline {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--text-muted);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -2090,7 +2118,11 @@ body {
 .tp-actions {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
+  gap: 7px;
+}
+
+.tp-action-span2 {
+  grid-column: span 2;
 }
 
 .tp-action-btn {
@@ -2370,6 +2402,13 @@ body {
   font-weight: 800;
   letter-spacing: 0.09em;
   color: var(--text-primary);
+}
+
+.np-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
 }
 
 .np-voice-btn {
@@ -2901,6 +2940,337 @@ body {
 
 .np-stop-btn:active {
   transform: scale(0.985);
+}
+
+/* ===== İkili Görüntüleme Seçimi Modalı ===== */
+.rl-modal-card {
+  background-color: #000000;
+  border-color: var(--accent-border);
+  gap: 10px;
+}
+
+.rl-header {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.rl-option-btn {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  width: 100%;
+  text-align: left;
+  padding: 13px 12px;
+  background-color: #080b10;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  color: var(--text-primary);
+  font-family: inherit;
+  cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.2s ease, background-color 0.2s ease;
+}
+
+.rl-option-btn:active {
+  transform: scale(0.98);
+}
+
+.rl-option-primary {
+  background-color: var(--accent-soft);
+  border-color: var(--accent-border);
+}
+
+.rl-option-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background-color: rgba(255, 255, 255, 0.06);
+  color: var(--accent);
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.rl-option-body {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.rl-option-title {
+  font-size: 0.94rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.rl-option-primary .rl-option-title {
+  color: var(--accent);
+}
+
+.rl-option-desc {
+  font-size: 0.75rem;
+  line-height: 1.35;
+  color: var(--text-secondary);
+}
+
+/* ===== Telemetri Oynatıcı (GPX Replay) ===== */
+.rp-scorecard {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  background-color: #000000;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 7px 10px;
+  flex-shrink: 0;
+}
+
+.rp-scorecard[hidden] {
+  display: none;
+}
+
+.rp-scorecard-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  background: transparent;
+  border: none;
+  color: var(--text-primary);
+  font-family: inherit;
+  cursor: pointer;
+  padding: 0;
+}
+
+.rp-scorecard-title {
+  font-size: 0.82rem;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rp-scorecard-chevron {
+  font-size: 0.88rem;
+  color: var(--accent);
+  transition: transform 0.2s ease;
+}
+
+.rp-scorecard[data-collapsed="true"] .rp-scorecard-chevron {
+  transform: rotate(-90deg);
+}
+
+.rp-scorecard[data-collapsed="true"] .rp-scorecard-grid {
+  display: none;
+}
+
+.rp-scorecard-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+  padding-top: 5px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.rp-sc-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.rp-sc-label {
+  font-size: 0.52rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.rp-sc-val {
+  font-size: clamp(0.68rem, 2.4vw, 0.82rem);
+  font-weight: 700;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+  white-space: nowrap;
+}
+
+.rp-player {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  background-color: #000000;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 9px 10px;
+  flex-shrink: 0;
+}
+
+.rp-player[hidden] {
+  display: none;
+}
+
+.rp-live-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.rp-live-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  background-color: #080b10;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 5px 4px;
+  min-width: 0;
+}
+
+.rp-live-label {
+  font-size: 0.54rem;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  color: var(--text-muted);
+}
+
+.rp-live-val {
+  font-size: clamp(0.76rem, 2.9vw, 0.94rem);
+  font-weight: 700;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+  white-space: nowrap;
+}
+
+.rp-chart-wrap {
+  width: 100%;
+  height: 54px;
+  background-color: #04060a;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+  touch-action: none;
+  cursor: crosshair;
+}
+
+.rp-chart-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.rp-slider {
+  width: 100%;
+  height: 22px;
+  accent-color: var(--accent);
+  cursor: pointer;
+  margin: 0;
+}
+
+.rp-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.rp-ctrl-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 38px;
+  padding: 6px 9px;
+  background-color: #0a0e14;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.rp-ctrl-btn .icon {
+  width: 15px;
+  height: 15px;
+}
+
+.rp-ctrl-btn:active {
+  transform: scale(0.95);
+}
+
+.rp-ctrl-play {
+  width: 42px;
+  background-color: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent);
+}
+
+.rp-ctrl-speed {
+  min-width: 38px;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.rp-ctrl-close {
+  flex: 1;
+  min-width: 0;
+  background-color: rgba(239, 68, 68, 0.14);
+  border-color: rgba(239, 68, 68, 0.48);
+  color: #fca5a5;
+  font-size: clamp(0.64rem, 2.4vw, 0.76rem);
+  letter-spacing: 0.04em;
+}
+
+/* Özel Replay Harita Pinleri */
+.rp-pin-marker {
+  background: transparent;
+  border: none;
+}
+
+.rp-pin-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background-color: rgba(0, 0, 0, 0.92);
+  font-family: var(--font-sans);
+  font-size: 10px;
+  font-weight: 800;
+  white-space: nowrap;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.85);
+}
+
+.rp-pin-speed {
+  border: 1.5px solid #ef4444;
+  color: #fca5a5;
+}
+
+.rp-pin-peak {
+  border: 1.5px solid #f59e0b;
+  color: #fde68a;
+}
+
+.rp-pin-start {
+  border: 1.5px solid #22c55e;
+  color: #86efac;
+}
+
+.rp-pin-end {
+  border: 1.5px solid #ffffff;
+  color: #ffffff;
 }
 
 /* ===== Yatay (Landscape) Ekran Yerleşimi ===== */
