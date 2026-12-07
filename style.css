@@ -2786,7 +2786,8 @@ body {
   display: none;
 }
 
-.np-recenter-btn {
+.np-recenter-btn,
+#nav-recenter-btn {
   position: absolute;
   left: 10px;
   bottom: 10px;
@@ -2796,15 +2797,21 @@ body {
   gap: 6px;
   min-height: 36px;
   padding: 6px 12px;
-  background-color: rgba(6, 9, 14, 0.92);
-  border: 1px solid var(--accent-border);
+  background-color: #000000;
+  border: 1px solid var(--accent);
   border-radius: var(--radius-pill);
   color: var(--accent);
   font-family: inherit;
   font-size: 0.76rem;
   font-weight: 700;
   cursor: pointer;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.7);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.85), 0 0 10px var(--accent-soft);
+  transition: transform 0.12s ease, border-color 0.2s ease;
+}
+
+.np-recenter-btn:active,
+#nav-recenter-btn:active {
+  transform: scale(0.95);
 }
 
 .np-recenter-btn[hidden] {

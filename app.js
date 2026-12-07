@@ -14,6 +14,8 @@
   const SESSION_BACKUP_INTERVAL_MS = 3000; // Her 3 saniyede bir aktif oturum yedekleme
   const NAV_VOICE_STORAGE_KEY = 'telemetrix_nav_voice';
   const NAV_STEP_ARRIVE_M = 35; // Manevra geçiş mesafesi
+  const NAV_JUNCTION_ZOOM_DIST_M = 180; // Kavşak yakınlaştırma mesafesi (< 180 m -> zoom 17.8)
+  const NAV_ZOOM_DEBOUNCE_MS = 2500; // Hız dalgalanmalarına karşı 2.5 sn zoom yumuşatma eşiği
   const NAV_OFF_ROUTE_M = 60; // Rotadan sapma eşiği
   const NAV_REROUTE_COOLDOWN_MS = 10000; // Yeniden rotalama bekleme süresi (10 sn)
   const NAV_SEARCH_DEBOUNCE_MS = 350; // Yer arama gecikmesi (350 ms)
@@ -177,7 +179,7 @@
   const navTurnRoadEl = document.getElementById('nav-turn-road');
   const navMapEl = document.getElementById('nav-map');
   const navMapStatusEl = document.getElementById('nav-map-status');
-  const btnNavRecenter = document.getElementById('btn-nav-recenter');
+  const btnNavRecenter = document.getElementById('nav-recenter-btn');
   const navSpeedBadgeEl = document.getElementById('nav-speed-badge');
   const navSpeedValEl = document.getElementById('nav-speed-val');
   const navBottomPanelEl = document.getElementById('nav-bottom-panel');
@@ -299,7 +301,12 @@
   let navDestMarker = null;
   let navRouteLine = null;
   let navRouteGlow = null;
-  let navFollowUser = true;
+  let isNavAutoFollow = true;
+  let isProgrammaticMapMove = false;
+  let navNextManeuverDistM = Infinity;
+  let navAppliedZoom = null;
+  let navPendingZoom = null;
+  let navPendingZoomSince = 0;
   let navActive = false;
   let isCustomStart = false;
   let navCustomStart = null; // { lat, lon, name }
@@ -3541,9 +3548,9 @@
         if (navMap && navPageOpen) {
           navMap.invalidateSize();
           if (!isCustomStart && lastCoords) {
-            navFollowUser = true;
+            isNavAutoFollow = true;
             if (btnNavRecenter) btnNavRecenter.hidden = true;
-            updateNavVehicleMarker(lastCoords.lat, lastCoords.lon);
+            updateNavVehicleMarker(lastCoords.lat, lastCoords.lon, true);
           }
         }
       }, 150);
@@ -4139,6 +4146,82 @@
     );
   }
 
+  function computeDynamicNavZoom(speedKmh, nextManeuverDistM) {
+    if (
+      navActive &&
+      Number.isFinite(nextManeuverDistM) &&
+      nextManeuverDistM < NAV_JUNCTION_ZOOM_DIST_M
+    ) {
+      return 17.8;
+    }
+    if (speedKmh < 35) return 17.5;
+    if (speedKmh < 65) return 16.5;
+    if (speedKmh < 95) return 15.5;
+    return 14.5;
+  }
+
+  function runProgrammaticMapAction(actionFn) {
+    isProgrammaticMapMove = true;
+    try {
+      actionFn();
+    } finally {
+      setTimeout(() => {
+        isProgrammaticMapMove = false;
+      }, 60);
+    }
+  }
+
+  function pauseNavAutoFollow() {
+    if (isTripReplay) return;
+    isNavAutoFollow = false;
+    navPendingZoom = null;
+    navPendingZoomSince = 0;
+    if (btnNavRecenter) btnNavRecenter.hidden = false;
+  }
+
+  function applyDynamicNavCamera(lat, lon, forceImmediate = false) {
+    if (
+      !navMap ||
+      !navPageOpen ||
+      !isNavAutoFollow ||
+      isCustomStart ||
+      isTripReplay
+    ) {
+      return;
+    }
+
+    const desiredZoom = computeDynamicNavZoom(
+      lastRawSpeedKmh,
+      navActive ? navNextManeuverDistM : Infinity
+    );
+
+    if (forceImmediate || navAppliedZoom === null) {
+      navAppliedZoom = desiredZoom;
+      navPendingZoom = null;
+      navPendingZoomSince = 0;
+    } else if (desiredZoom !== navAppliedZoom) {
+      const now = Date.now();
+      if (navPendingZoom !== desiredZoom) {
+        navPendingZoom = desiredZoom;
+        navPendingZoomSince = now;
+      } else if (now - navPendingZoomSince >= NAV_ZOOM_DEBOUNCE_MS) {
+        navAppliedZoom = desiredZoom;
+        navPendingZoom = null;
+        navPendingZoomSince = 0;
+      }
+    } else {
+      navPendingZoom = null;
+      navPendingZoomSince = 0;
+    }
+
+    runProgrammaticMapAction(() => {
+      navMap.setView([lat, lon], navAppliedZoom, {
+        animate: true,
+        duration: 0.9
+      });
+    });
+  }
+
   function initNavMapIfNeeded() {
     if (navMap || !navMapEl) return Boolean(navMap);
 
@@ -4151,11 +4234,13 @@
 
     const startLat = lastCoords ? lastCoords.lat : 39.0;
     const startLon = lastCoords ? lastCoords.lon : 35.0;
-    const startZoom = lastCoords ? 15 : 6;
+    const startZoom = lastCoords ? computeDynamicNavZoom(lastRawSpeedKmh, Infinity) : 6;
 
     navMap = L.map(navMapEl, {
       center: [startLat, startLon],
       zoom: startZoom,
+      zoomSnap: 0.1,
+      zoomDelta: 0.5,
       zoomControl: false,
       attributionControl: true
     });
@@ -4177,9 +4262,12 @@
     });
 
     navMap.on('dragstart', () => {
-      if (isTripReplay) return;
-      navFollowUser = false;
-      if (btnNavRecenter) btnNavRecenter.hidden = false;
+      pauseNavAutoFollow();
+    });
+
+    navMap.on('zoomstart', () => {
+      if (isProgrammaticMapMove || isTripReplay) return;
+      pauseNavAutoFollow();
     });
 
     navMap.on('click', (e) => {
@@ -4211,7 +4299,7 @@
     return true;
   }
 
-  function updateNavVehicleMarker(lat, lon) {
+  function updateNavVehicleMarker(lat, lon, forceCamera = false) {
     if (!navMap || typeof L === 'undefined') return;
     const heading = lastValidHeading !== null ? lastValidHeading : 0;
 
@@ -4234,9 +4322,8 @@
       }
     }
 
-    if (navFollowUser && navPageOpen && !isCustomStart && !isTripReplay) {
-      const targetZoom = navActive ? Math.max(navMap.getZoom(), 16) : Math.max(navMap.getZoom(), 15);
-      navMap.setView([lat, lon], targetZoom, { animate: true });
+    if (isNavAutoFollow && navPageOpen && !isCustomStart && !isTripReplay) {
+      applyDynamicNavCamera(lat, lon, forceCamera);
     }
   }
 
@@ -4283,18 +4370,16 @@
         navDestination.name
       );
     } else if (navMap && lastCoords) {
-      navFollowUser = true;
+      isNavAutoFollow = true;
       if (btnNavRecenter) btnNavRecenter.hidden = true;
-      navMap.setView([lastCoords.lat, lastCoords.lon], Math.max(navMap.getZoom(), 15), {
-        animate: true
-      });
+      applyDynamicNavCamera(lastCoords.lat, lastCoords.lon, true);
     }
   }
 
   function setCustomStartPoint(lat, lon, name, triggerRoute = true) {
     isCustomStart = true;
     navCustomStart = { lat, lon, name };
-    navFollowUser = false;
+    isNavAutoFollow = false;
     updateUseGpsButtonState();
     if (navStartInputEl) {
       navStartInputEl.value = name;
@@ -4308,8 +4393,10 @@
         navDestination.name
       );
     } else if (navMap) {
-      navMap.setView([lat, lon], Math.max(navMap.getZoom(), 14), {
-        animate: true
+      runProgrammaticMapAction(() => {
+        navMap.setView([lat, lon], Math.max(navMap.getZoom(), 14), {
+          animate: true
+        });
       });
     }
   }
@@ -4492,6 +4579,8 @@
       distToStep = haversineMeters(lat, lon, step.lat, step.lon);
     }
 
+    navNextManeuverDistM = distToStep;
+
     const desc = describeOsrmStepTR(step);
     const svgPath = NAV_MANEUVER_SVG[desc.icon] || NAV_MANEUVER_SVG.straight;
     const isFinalStep =
@@ -4655,7 +4744,8 @@
 
       if (isCustomStart) {
         // Özel başlangıç önizleme modu: arama kartı görünür kalsın, canlı GPS kadrajı bozmasın
-        navFollowUser = false;
+        isNavAutoFollow = false;
+        navNextManeuverDistM = Infinity;
         if (btnNavRecenter) btnNavRecenter.hidden = false;
         if (navSearchCardEl) navSearchCardEl.hidden = false;
         if (navTurnCardEl) navTurnCardEl.hidden = true;
@@ -4674,10 +4764,12 @@
         if (navEtaEl) navEtaEl.textContent = formatNavEta(totalDur);
 
         if (navMap && navRouteLine) {
-          navMap.fitBounds(navRouteLine.getBounds(), { padding: [40, 40] });
+          runProgrammaticMapAction(() => {
+            navMap.fitBounds(navRouteLine.getBounds(), { padding: [40, 40] });
+          });
         }
       } else {
-        navFollowUser = true;
+        isNavAutoFollow = true;
         if (btnNavRecenter) btnNavRecenter.hidden = true;
         if (navSearchCardEl) navSearchCardEl.hidden = true;
         if (navTurnCardEl) navTurnCardEl.hidden = false;
@@ -4686,27 +4778,27 @@
 
         drawNavRouteOnMap(navRouteCoords, dest);
         updateNavStartMarker();
-        updateNavVehicleMarker(fromLat, fromLon);
+        updateNavGuidanceUI(fromLat, fromLon, 10);
+        updateNavVehicleMarker(fromLat, fromLon, true);
 
         if (!isReroute && navMap && navRouteLine) {
-          navMap.fitBounds(navRouteLine.getBounds(), { padding: [36, 36] });
+          runProgrammaticMapAction(() => {
+            navMap.fitBounds(navRouteLine.getBounds(), { padding: [36, 36] });
+          });
           setTimeout(() => {
             if (
               navMap &&
               navPageOpen &&
               navActive &&
               !isCustomStart &&
+              !isTripReplay &&
               lastCoords &&
-              navFollowUser
+              isNavAutoFollow
             ) {
-              navMap.setView([lastCoords.lat, lastCoords.lon], 16, {
-                animate: true
-              });
+              applyDynamicNavCamera(lastCoords.lat, lastCoords.lon, true);
             }
           }, 1600);
         }
-
-        updateNavGuidanceUI(fromLat, fromLon, 10);
 
         if (!isReroute) {
           const firstStep = navSteps[navCurrentStepIndex];
@@ -4750,6 +4842,7 @@
     navRouteCoords = [];
     navSteps = [];
     navCurrentStepIndex = 0;
+    navNextManeuverDistM = Infinity;
 
     if (navMap) {
       if (navRouteGlow) {
@@ -5050,9 +5143,11 @@
           if (navMap && navPageOpen) {
             navMap.invalidateSize();
             if (isCustomStart && navActive && navRouteLine) {
-              navMap.fitBounds(navRouteLine.getBounds(), { padding: [40, 40] });
-            } else if (lastCoords && navFollowUser && !isCustomStart) {
-              updateNavVehicleMarker(lastCoords.lat, lastCoords.lon);
+              runProgrammaticMapAction(() => {
+                navMap.fitBounds(navRouteLine.getBounds(), { padding: [40, 40] });
+              });
+            } else if (lastCoords && isNavAutoFollow && !isCustomStart && !isTripReplay) {
+              updateNavVehicleMarker(lastCoords.lat, lastCoords.lon, true);
             }
           }
         }, 280);
@@ -5270,12 +5365,10 @@
 
     if (btnNavRecenter) {
       btnNavRecenter.addEventListener('click', () => {
-        navFollowUser = true;
+        isNavAutoFollow = true;
         btnNavRecenter.hidden = true;
         if (navMap && lastCoords) {
-          navMap.setView([lastCoords.lat, lastCoords.lon], Math.max(navMap.getZoom(), 16), {
-            animate: true
-          });
+          applyDynamicNavCamera(lastCoords.lat, lastCoords.lon, true);
         }
       });
     }
@@ -5894,11 +5987,11 @@
       }
     }
 
-    if (navMap) {
-      updateNavVehicleMarker(latitude, longitude);
-    }
     if (navActive && !isCustomStart && !isTripReplay) {
       updateNavGuidanceUI(latitude, longitude, accuracy);
+    }
+    if (navMap) {
+      updateNavVehicleMarker(latitude, longitude);
     }
 
     // GPS Doğruluğu
