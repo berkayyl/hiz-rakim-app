@@ -13,6 +13,10 @@
   const ACTIVE_SESSION_STORAGE_KEY = 'telemetrix_active_session';
   const SESSION_BACKUP_INTERVAL_MS = 3000; // Her 3 saniyede bir aktif oturum yedekleme
   const NAV_VOICE_STORAGE_KEY = 'telemetrix_nav_voice';
+  const NAV_HEADING_UP_STORAGE_KEY = 'telemetrix_nav_heading_up';
+  const NAV_HEADING_MIN_SPEED_KMH = 3; // 3 km/s altında haritayı döndürme
+  const NAV_HEADING_MIN_DIST_M = 6; // Bearing hesabı için minimum 6 m hareket
+  const NAV_HEADING_DEADBAND_DEG = 4; // 4 dereceden küçük mikro sapmaları yok say
   const NAV_STEP_ARRIVE_M = 35; // Manevra geçiş mesafesi
   const NAV_JUNCTION_ZOOM_DIST_M = 180; // Kavşak yakınlaştırma mesafesi (< 180 m -> zoom 17.8)
   const NAV_ZOOM_DEBOUNCE_MS = 2500; // Hız dalgalanmalarına karşı 2.5 sn zoom yumuşatma eşiği
@@ -197,6 +201,9 @@
   const btnPoiAddWaypoint = document.getElementById('btn-poi-add-waypoint');
   const btnPoiOpenGmaps = document.getElementById('btn-poi-open-gmaps');
   const btnNavRecenter = document.getElementById('nav-recenter-btn');
+  const btnNavHeading = document.getElementById('nav-heading-btn');
+  const navHeadingNeedleEl = document.getElementById('nav-heading-needle');
+  const navHeadingLabelEl = document.getElementById('nav-heading-label');
   const navSpeedBadgeEl = document.getElementById('nav-speed-badge');
   const navSpeedValEl = document.getElementById('nav-speed-val');
   const navBottomPanelEl = document.getElementById('nav-bottom-panel');
@@ -323,6 +330,11 @@
   let navRouteLine = null;
   let navRouteGlow = null;
   let isNavAutoFollow = true;
+  let isHeadingUp = false;
+  let currentHeadingDeg = null;
+  let smoothedHeadingDeg = null;
+  let lastHeadingGpsPoint = null;
+  let currentMapBearing = 0;
   let isProgrammaticMapMove = false;
   let navNextManeuverDistM = Infinity;
   let navAppliedZoom = null;
@@ -3473,8 +3485,10 @@
     if (navBottomPanelEl) navBottomPanelEl.hidden = true;
     if (navSpeedBadgeEl) navSpeedBadgeEl.hidden = true;
     if (btnNavRecenter) btnNavRecenter.hidden = true;
+    if (btnNavHeading) btnNavHeading.hidden = true;
     if (btnNavCorridor) btnNavCorridor.hidden = true;
     closeCorridorScanner(false);
+    resetNavMapToNorth();
     if (btnNavVoice) btnNavVoice.hidden = true;
     if (navPageTitleEl) navPageTitleEl.textContent = 'TELEMETRİ İNCELEME';
     if (navBackLabelEl) {
@@ -3545,6 +3559,7 @@
     if (replayScorecardEl) replayScorecardEl.hidden = true;
     if (replayPlayerEl) replayPlayerEl.hidden = true;
     if (navSpeedBadgeEl) navSpeedBadgeEl.hidden = false;
+    if (btnNavHeading) btnNavHeading.hidden = false;
     if (btnNavVoice) btnNavVoice.hidden = false;
     if (navPageTitleEl) navPageTitleEl.textContent = 'NAVİGASYON';
     if (navBackLabelEl) navBackLabelEl.textContent = 'Kokpit';
@@ -4256,6 +4271,102 @@
     });
   }
 
+  function setNavMapBearingSafe(bearingDeg) {
+    currentMapBearing = Number.isFinite(bearingDeg) ? bearingDeg : 0;
+    if (navMap && typeof navMap.setBearing === 'function') {
+      const normalized = ((currentMapBearing % 360) + 360) % 360;
+      runProgrammaticMapAction(() => {
+        navMap.setBearing(normalized);
+      });
+    }
+    if (navHeadingNeedleEl) {
+      navHeadingNeedleEl.style.transform = `rotate(${currentMapBearing.toFixed(1)}deg)`;
+    }
+  }
+
+  function resetNavMapToNorth() {
+    setNavMapBearingSafe(0);
+  }
+
+  function updateHeadingButtonUi() {
+    if (!btnNavHeading) return;
+    btnNavHeading.setAttribute('aria-pressed', String(isHeadingUp));
+    if (navHeadingLabelEl) {
+      navHeadingLabelEl.textContent = isHeadingUp ? 'Sürüş Yönü' : 'Kuzey';
+    }
+  }
+
+  function applyNavHeadingBearing() {
+    if (!navMap) return;
+    if (!isHeadingUp || isTripReplay || isCustomStart) {
+      resetNavMapToNorth();
+      return;
+    }
+    if (!isNavAutoFollow) return;
+    const targetBearing =
+      smoothedHeadingDeg !== null ? -smoothedHeadingDeg : 0;
+    setNavMapBearingSafe(targetBearing);
+  }
+
+  function updateHeadingFromGps(lat, lon, rawHeading, rawSpeedKmh) {
+    // 3 km/s altında haritayı döndürme; son geçerli yön açısını koru
+    if (rawSpeedKmh < NAV_HEADING_MIN_SPEED_KMH) {
+      if (!lastHeadingGpsPoint) {
+        lastHeadingGpsPoint = { lat, lon };
+      }
+      return;
+    }
+
+    let candidateDeg = null;
+    if (
+      typeof rawHeading === 'number' &&
+      !Number.isNaN(rawHeading) &&
+      Number.isFinite(rawHeading) &&
+      rawHeading >= 0
+    ) {
+      candidateDeg = ((rawHeading % 360) + 360) % 360;
+      lastHeadingGpsPoint = { lat, lon };
+    } else if (lastHeadingGpsPoint) {
+      const movedM = haversineMeters(
+        lastHeadingGpsPoint.lat,
+        lastHeadingGpsPoint.lon,
+        lat,
+        lon
+      );
+      if (movedM >= NAV_HEADING_MIN_DIST_M) {
+        candidateDeg = computeBearingDeg(
+          lastHeadingGpsPoint.lat,
+          lastHeadingGpsPoint.lon,
+          lat,
+          lon
+        );
+        lastHeadingGpsPoint = { lat, lon };
+      } else {
+        return;
+      }
+    } else {
+      lastHeadingGpsPoint = { lat, lon };
+      return;
+    }
+
+    currentHeadingDeg = candidateDeg;
+
+    if (smoothedHeadingDeg === null) {
+      smoothedHeadingDeg = candidateDeg;
+    } else {
+      // 359° <-> 0° geçişlerinde en kısa açısal farkla yumuşat ve < 4° sapmaları yok say
+      const delta = ((candidateDeg - smoothedHeadingDeg + 540) % 360) - 180;
+      if (Math.abs(delta) < NAV_HEADING_DEADBAND_DEG) {
+        return;
+      }
+      smoothedHeadingDeg = ((smoothedHeadingDeg + delta * 0.45) % 360 + 360) % 360;
+    }
+
+    if (navPageOpen && isHeadingUp && isNavAutoFollow && !isCustomStart && !isTripReplay) {
+      applyNavHeadingBearing();
+    }
+  }
+
   function initNavMapIfNeeded() {
     if (navMap || !navMapEl) return Boolean(navMap);
 
@@ -4275,6 +4386,9 @@
       zoom: startZoom,
       zoomSnap: 0.1,
       zoomDelta: 0.5,
+      rotate: true,
+      touchRotate: false,
+      bearing: 0,
       zoomControl: false,
       attributionControl: true
     });
@@ -4335,13 +4449,19 @@
 
   function updateNavVehicleMarker(lat, lon, forceCamera = false) {
     if (!navMap || typeof L === 'undefined') return;
-    const heading = lastValidHeading !== null ? lastValidHeading : 0;
+    const heading =
+      smoothedHeadingDeg !== null
+        ? smoothedHeadingDeg
+        : lastValidHeading !== null
+          ? lastValidHeading
+          : 0;
+    const screenArrowDeg = heading + currentMapBearing;
 
     if (!navVehicleMarker) {
       navVehicleMarker = L.marker([lat, lon], {
         icon: L.divIcon({
           className: 'nav-vehicle-marker',
-          html: buildVehicleMarkerHtml(heading),
+          html: buildVehicleMarkerHtml(screenArrowDeg),
           iconSize: [30, 30],
           iconAnchor: [15, 15]
         }),
@@ -4352,12 +4472,13 @@
       const el = navVehicleMarker.getElement();
       const arrow = el ? el.querySelector('.nav-vehicle-arrow') : null;
       if (arrow) {
-        arrow.style.transform = `rotate(${heading.toFixed(1)}deg)`;
+        arrow.style.transform = `rotate(${screenArrowDeg.toFixed(1)}deg)`;
       }
     }
 
     if (isNavAutoFollow && navPageOpen && !isCustomStart && !isTripReplay) {
       applyDynamicNavCamera(lat, lon, forceCamera);
+      applyNavHeadingBearing();
     }
   }
 
@@ -4414,6 +4535,7 @@
     isCustomStart = true;
     navCustomStart = { lat, lon, name };
     isNavAutoFollow = false;
+    resetNavMapToNorth();
     updateUseGpsButtonState();
     if (navStartInputEl) {
       navStartInputEl.value = name;
@@ -4805,6 +4927,7 @@
         // Özel başlangıç önizleme modu: arama kartı görünür kalsın, canlı GPS kadrajı bozmasın
         isNavAutoFollow = false;
         navNextManeuverDistM = Infinity;
+        resetNavMapToNorth();
         if (btnNavRecenter) btnNavRecenter.hidden = false;
         if (navSearchCardEl) navSearchCardEl.hidden = false;
         if (navTurnCardEl) navTurnCardEl.hidden = true;
@@ -5431,12 +5554,50 @@
       });
     }
 
+    try {
+      const savedHeadingUp = window.localStorage.getItem(NAV_HEADING_UP_STORAGE_KEY);
+      if (savedHeadingUp === 'true') isHeadingUp = true;
+    } catch (_) {
+      // Varsayılan kuzey sabit
+    }
+    updateHeadingButtonUi();
+
+    if (btnNavHeading) {
+      btnNavHeading.addEventListener('click', () => {
+        isHeadingUp = !isHeadingUp;
+        updateHeadingButtonUi();
+        try {
+          window.localStorage.setItem(NAV_HEADING_UP_STORAGE_KEY, String(isHeadingUp));
+        } catch (_) {
+          // Sessizce geç
+        }
+
+        if (isHeadingUp) {
+          if (!isCustomStart && !isTripReplay) {
+            isNavAutoFollow = true;
+            if (btnNavRecenter) btnNavRecenter.hidden = true;
+            applyNavHeadingBearing();
+            if (lastCoords) {
+              updateNavVehicleMarker(lastCoords.lat, lastCoords.lon, true);
+            }
+          }
+        } else {
+          resetNavMapToNorth();
+          if (lastCoords) {
+            updateNavVehicleMarker(lastCoords.lat, lastCoords.lon, false);
+          }
+        }
+      });
+    }
+
     if (btnNavRecenter) {
       btnNavRecenter.addEventListener('click', () => {
         isNavAutoFollow = true;
         btnNavRecenter.hidden = true;
         if (navMap && lastCoords) {
           applyDynamicNavCamera(lastCoords.lat, lastCoords.lon, true);
+          applyNavHeadingBearing();
+          updateNavVehicleMarker(lastCoords.lat, lastCoords.lon, true);
         }
       });
     }
@@ -6584,6 +6745,7 @@
 
     // Pusula / Yön güncelleme
     updateCompass(heading, speed);
+    updateHeadingFromGps(latitude, longitude, heading, lastRawSpeedKmh);
 
     // Rakım (yumuşatılmış rakım filtresi)
     const roundedAltitude = updateSmoothedAltitude(altitude);

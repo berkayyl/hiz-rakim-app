@@ -20,7 +20,7 @@
 
   <title>Telemetrix</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
-  <link rel="stylesheet" href="style.css?v=30">
+  <link rel="stylesheet" href="style.css?v=31">
 </head>
 <body>
   <div class="app" id="app">
@@ -833,13 +833,23 @@
         </div>
       </div>
 
-      <button type="button" class="np-recenter-btn" id="nav-recenter-btn" aria-label="Yeniden ortala" hidden>
-        <svg class="icon icon-outline" viewBox="0 0 24 24" aria-hidden="true">
-          <circle cx="12" cy="12" r="3"/>
-          <path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>
-        </svg>
-        <span>Yeniden Ortala</span>
-      </button>
+      <div class="np-map-bottom-left">
+        <button type="button" class="np-recenter-btn" id="nav-recenter-btn" aria-label="Yeniden ortala" hidden>
+          <svg class="icon icon-outline" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="3"/>
+            <path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>
+          </svg>
+          <span>Yeniden Ortala</span>
+        </button>
+
+        <button type="button" class="np-heading-btn" id="nav-heading-btn" aria-pressed="false" aria-label="Harita yönü modu" title="Kuzey Sabit / Sürüş Yönü">
+          <svg class="icon np-heading-needle" id="nav-heading-needle" viewBox="0 0 24 24" aria-hidden="true">
+            <polygon class="np-needle-north" points="12,3 15.5,12 12,10.5 8.5,12"/>
+            <polygon class="np-needle-south" points="12,21 8.5,12 12,13.5 15.5,12"/>
+          </svg>
+          <span id="nav-heading-label">Kuzey</span>
+        </button>
+      </div>
 
       <div class="np-speed-badge" id="nav-speed-badge" aria-label="Anlık hız">
         <span class="np-speed-val" id="nav-speed-val">0</span>
@@ -977,6 +987,7 @@
   </div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" defer crossorigin=""></script>
-  <script src="app.js?v=30" defer></script>
+  <script src="https://unpkg.com/leaflet-rotate@0.2.8/dist/leaflet-rotate-src.js" defer crossorigin=""></script>
+  <script src="app.js?v=31" defer></script>
 </body>
 </html>
