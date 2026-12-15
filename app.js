@@ -19,6 +19,10 @@
   const NAV_OFF_ROUTE_M = 60; // Rotadan sapma eşiği
   const NAV_REROUTE_COOLDOWN_MS = 10000; // Yeniden rotalama bekleme süresi (10 sn)
   const NAV_SEARCH_DEBOUNCE_MS = 350; // Yer arama gecikmesi (350 ms)
+  const CORRIDOR_RADIUS_M = 1500; // Rota koridoru tarama yarıçapı (1500 m)
+  const CORRIDOR_MAX_SAMPLE_PTS = 30; // Overpass için en fazla 30 örnek nokta
+  const OVERPASS_PRIMARY_URL = 'https://overpass-api.de/api/interpreter';
+  const OVERPASS_FALLBACK_URL = 'https://overpass.kumi.systems/api/interpreter';
   const SESSION_MIN_POINT_DIST_M = 8; // Oturum GPS izi için en az 8 m hareket
   const SESSION_CLIMB_HYSTERESIS_M = 3; // Oturum toplam tırmanış gürültü eşiği
   const SAVED_TRIP_MAX_POINTS = 1800; // localStorage güvenliği için nokta limiti
@@ -179,10 +183,26 @@
   const navTurnRoadEl = document.getElementById('nav-turn-road');
   const navMapEl = document.getElementById('nav-map');
   const navMapStatusEl = document.getElementById('nav-map-status');
+  const btnNavCorridor = document.getElementById('nav-corridor-btn');
+  const corridorFilterBarEl = document.getElementById('corridor-filter-bar');
+  const btnCorridorClose = document.getElementById('btn-corridor-close');
+  const corridorPoiStripEl = document.getElementById('corridor-poi-strip');
+  const corridorPoiCardEl = document.getElementById('corridor-poi-card');
+  const poiCardCatEl = document.getElementById('poi-card-cat');
+  const poiCardNameEl = document.getElementById('poi-card-name');
+  const poiCardDistEl = document.getElementById('poi-card-dist');
+  const poiCardBadgesEl = document.getElementById('poi-card-badges');
+  const poiCardNoteEl = document.getElementById('poi-card-note');
+  const btnPoiCardClose = document.getElementById('btn-poi-card-close');
+  const btnPoiAddWaypoint = document.getElementById('btn-poi-add-waypoint');
+  const btnPoiOpenGmaps = document.getElementById('btn-poi-open-gmaps');
   const btnNavRecenter = document.getElementById('nav-recenter-btn');
   const navSpeedBadgeEl = document.getElementById('nav-speed-badge');
   const navSpeedValEl = document.getElementById('nav-speed-val');
   const navBottomPanelEl = document.getElementById('nav-bottom-panel');
+  const navWaypointBarEl = document.getElementById('nav-waypoint-bar');
+  const navWaypointTextEl = document.getElementById('nav-waypoint-text');
+  const btnNavRemoveWaypoint = document.getElementById('btn-nav-remove-waypoint');
   const navRemDistEl = document.getElementById('nav-rem-dist');
   const navRemTimeEl = document.getElementById('nav-rem-time');
   const navEtaEl = document.getElementById('nav-eta');
@@ -298,6 +318,7 @@
   let navTileLayer = null;
   let navVehicleMarker = null;
   let navStartMarker = null;
+  let navWaypointMarker = null;
   let navDestMarker = null;
   let navRouteLine = null;
   let navRouteGlow = null;
@@ -310,9 +331,16 @@
   let navActive = false;
   let isCustomStart = false;
   let navCustomStart = null; // { lat, lon, name }
+  let activeWaypoint = null; // { lat, lon, name, category }
   let navActiveField = 'dest'; // 'start' | 'dest'
   let navDestination = null; // { lat, lon, name }
   let navRouteCoords = []; // [[lat, lon], ...]
+  let corridorOpen = false;
+  let corridorActiveCategory = 'all'; // 'all' | 'ev' | 'fuel' | 'rest'
+  let corridorSelectedPoi = null;
+  let corridorLayerGroup = null;
+  let corridorIsLoading = false;
+  let corridorCache = { key: '', items: null };
   let navSteps = []; // { lat, lon, distance, duration, type, modifier, exit, name, spoken300, spoken80, spokenArrive }
   let navCurrentStepIndex = 0;
   let navLastRerouteTime = 0;
@@ -3445,6 +3473,8 @@
     if (navBottomPanelEl) navBottomPanelEl.hidden = true;
     if (navSpeedBadgeEl) navSpeedBadgeEl.hidden = true;
     if (btnNavRecenter) btnNavRecenter.hidden = true;
+    if (btnNavCorridor) btnNavCorridor.hidden = true;
+    closeCorridorScanner(false);
     if (btnNavVoice) btnNavVoice.hidden = true;
     if (navPageTitleEl) navPageTitleEl.textContent = 'TELEMETRİ İNCELEME';
     if (navBackLabelEl) {
@@ -3533,6 +3563,7 @@
       if (navTurnCardEl) navTurnCardEl.hidden = true;
       if (navBottomPanelEl) navBottomPanelEl.hidden = true;
     }
+    updateCorridorButtonVisibility();
 
     const shouldReturnToTrips = returnToTripsIfOriginated && replayOpenedFromTrips;
     replayOpenedFromTrips = false;
@@ -4048,6 +4079,9 @@
     const type = step.type || '';
     const mod = step.modifier || '';
 
+    if (type === 'waypoint') {
+      return { icon: 'arrive', action: 'ara durağa ulaştınız', shortAction: 'Ara Durak' };
+    }
     if (type === 'arrive') {
       return { icon: 'arrive', action: 'Hedefe ulaştınız', shortAction: 'Hedef' };
     }
@@ -4692,35 +4726,55 @@
     );
 
     try {
+      const coordParts = [`${encodeURIComponent(fromLon)},${encodeURIComponent(fromLat)}`];
+      if (activeWaypoint) {
+        coordParts.push(
+          `${encodeURIComponent(activeWaypoint.lon)},${encodeURIComponent(activeWaypoint.lat)}`
+        );
+      }
+      coordParts.push(`${encodeURIComponent(dest.lon)},${encodeURIComponent(dest.lat)}`);
+
       const url =
         `https://router.project-osrm.org/route/v1/driving/` +
-        `${encodeURIComponent(fromLon)},${encodeURIComponent(fromLat)};` +
-        `${encodeURIComponent(dest.lon)},${encodeURIComponent(dest.lat)}` +
+        coordParts.join(';') +
         `?overview=full&geometries=geojson&steps=true`;
 
       const data = await fetchJsonWithTimeout(url, 10000);
       const route = data?.routes?.[0];
-      const leg = route?.legs?.[0];
+      const allLegs = Array.isArray(route?.legs) ? route.legs : [];
       const rawCoords = route?.geometry?.coordinates;
 
-      if (!route || !leg || !Array.isArray(rawCoords) || rawCoords.length < 2) {
+      if (!route || allLegs.length === 0 || !Array.isArray(rawCoords) || rawCoords.length < 2) {
         throw new Error('Rota bulunamadı');
       }
 
       navRouteCoords = rawCoords.map((pair) => [pair[1], pair[0]]);
-      navSteps = (Array.isArray(leg.steps) ? leg.steps : []).map((st) => ({
-        lat: st.maneuver?.location?.[1] ?? dest.lat,
-        lon: st.maneuver?.location?.[0] ?? dest.lon,
-        distance: typeof st.distance === 'number' ? st.distance : 0,
-        duration: typeof st.duration === 'number' ? st.duration : 0,
-        type: st.maneuver?.type || '',
-        modifier: st.maneuver?.modifier || '',
-        exit: st.maneuver?.exit || null,
-        name: st.name || '',
-        spoken300: false,
-        spoken80: false,
-        spokenArrive: false
-      }));
+      navSteps = [];
+      allLegs.forEach((legItem, legIdx) => {
+        const legSteps = Array.isArray(legItem.steps) ? legItem.steps : [];
+        const isLastLeg = legIdx === allLegs.length - 1;
+        for (const st of legSteps) {
+          const rawType = st.maneuver?.type || '';
+          const stepType =
+            !isLastLeg && rawType === 'arrive' ? 'waypoint' : rawType;
+          navSteps.push({
+            lat: st.maneuver?.location?.[1] ?? dest.lat,
+            lon: st.maneuver?.location?.[0] ?? dest.lon,
+            distance: typeof st.distance === 'number' ? st.distance : 0,
+            duration: typeof st.duration === 'number' ? st.duration : 0,
+            type: stepType,
+            modifier: st.maneuver?.modifier || '',
+            exit: st.maneuver?.exit || null,
+            name:
+              stepType === 'waypoint' && activeWaypoint
+                ? activeWaypoint.name
+                : st.name || '',
+            spoken300: false,
+            spoken80: false,
+            spokenArrive: false
+          });
+        }
+      });
 
       if (navSteps.length === 0) {
         navSteps.push({
@@ -4738,9 +4792,14 @@
         });
       }
 
+      // Yeni rota hesaplandığında eski koridor pinlerini ve önbelleğini temizle
+      invalidateCorridorForNewRoute();
+
       navDestination = dest;
       navActive = true;
       navCurrentStepIndex = navSteps.length > 1 ? 1 : 0;
+      updateNavWaypointUi();
+      updateCorridorButtonVisibility();
 
       if (isCustomStart) {
         // Özel başlangıç önizleme modu: arama kartı görünür kalsın, canlı GPS kadrajı bozmasın
@@ -4839,10 +4898,15 @@
   function stopNavigation() {
     navActive = false;
     navDestination = null;
+    activeWaypoint = null;
     navRouteCoords = [];
     navSteps = [];
     navCurrentStepIndex = 0;
     navNextManeuverDistM = Infinity;
+
+    invalidateCorridorForNewRoute();
+    updateNavWaypointUi();
+    updateCorridorButtonVisibility();
 
     if (navMap) {
       if (navRouteGlow) {
@@ -4856,6 +4920,10 @@
       if (navDestMarker) {
         navMap.removeLayer(navDestMarker);
         navDestMarker = null;
+      }
+      if (navWaypointMarker) {
+        navMap.removeLayer(navWaypointMarker);
+        navWaypointMarker = null;
       }
     }
 
@@ -5393,6 +5461,575 @@
         navMap.invalidateSize();
       }
     });
+  }
+
+  // ===== Rota Koridoru Tarama Motoru: EV Şarj, Akaryakıt & Dinlenme Tesisleri (v30) =====
+  function getRouteCorridorKey() {
+    if (!Array.isArray(navRouteCoords) || navRouteCoords.length < 2) return '';
+    const first = navRouteCoords[0];
+    const mid = navRouteCoords[Math.floor(navRouteCoords.length / 2)];
+    const last = navRouteCoords[navRouteCoords.length - 1];
+    const wpKey = activeWaypoint
+      ? `${activeWaypoint.lat.toFixed(4)},${activeWaypoint.lon.toFixed(4)}`
+      : 'none';
+    return `${navRouteCoords.length}|${first[0].toFixed(4)},${first[1].toFixed(4)}|${mid[0].toFixed(4)},${mid[1].toFixed(4)}|${last[0].toFixed(4)},${last[1].toFixed(4)}|${wpKey}`;
+  }
+
+  function updateCorridorButtonVisibility() {
+    if (!btnNavCorridor) return;
+    const canShow =
+      navActive &&
+      Array.isArray(navRouteCoords) &&
+      navRouteCoords.length >= 2 &&
+      !isTripReplay;
+    btnNavCorridor.hidden = !canShow || corridorOpen;
+    btnNavCorridor.setAttribute('aria-pressed', String(corridorOpen));
+  }
+
+  function updateNavWaypointUi() {
+    if (navMap && typeof L !== 'undefined') {
+      if (navWaypointMarker) {
+        navMap.removeLayer(navWaypointMarker);
+        navWaypointMarker = null;
+      }
+      if (activeWaypoint) {
+        navWaypointMarker = L.marker([activeWaypoint.lat, activeWaypoint.lon], {
+          icon: L.divIcon({
+            className: 'nav-waypoint-marker',
+            html: '<div class="nav-waypoint-pin">ARA DURAK</div>',
+            iconSize: [78, 22],
+            iconAnchor: [39, 11]
+          }),
+          zIndexOffset: 430
+        }).addTo(navMap);
+      }
+    }
+
+    if (navWaypointBarEl) {
+      navWaypointBarEl.hidden = !activeWaypoint;
+    }
+    if (navWaypointTextEl && activeWaypoint) {
+      navWaypointTextEl.textContent = `Ara Durak: ${activeWaypoint.name}`;
+    }
+  }
+
+  function clearCorridorMapPins() {
+    if (navMap && corridorLayerGroup) {
+      navMap.removeLayer(corridorLayerGroup);
+      corridorLayerGroup = null;
+    }
+  }
+
+  function hideCorridorPoiCard() {
+    corridorSelectedPoi = null;
+    if (corridorPoiCardEl) corridorPoiCardEl.hidden = true;
+    if (corridorPoiStripEl) {
+      corridorPoiStripEl
+        .querySelectorAll('.corridor-strip-item.is-selected')
+        .forEach((el) => el.classList.remove('is-selected'));
+    }
+  }
+
+  function closeCorridorScanner(clearCache = false) {
+    corridorOpen = false;
+    clearCorridorMapPins();
+    hideCorridorPoiCard();
+    if (corridorFilterBarEl) corridorFilterBarEl.hidden = true;
+    if (clearCache) {
+      corridorCache = { key: '', items: null };
+    }
+    updateCorridorButtonVisibility();
+  }
+
+  function invalidateCorridorForNewRoute() {
+    closeCorridorScanner(true);
+  }
+
+  function sampleRouteForOverpass(coords, maxCount = CORRIDOR_MAX_SAMPLE_PTS) {
+    if (!Array.isArray(coords) || coords.length === 0) return [];
+    if (coords.length <= maxCount) return coords;
+    const sampled = [coords[0]];
+    const step = (coords.length - 1) / (maxCount - 1);
+    for (let i = 1; i < maxCount - 1; i++) {
+      sampled.push(coords[Math.round(i * step)]);
+    }
+    sampled.push(coords[coords.length - 1]);
+    return sampled;
+  }
+
+  function buildRouteCumulativeSamples(coords, maxSamples = 160) {
+    const sampled = sampleRouteForOverpass(coords, maxSamples);
+    const result = [];
+    let cumM = 0;
+    for (let i = 0; i < sampled.length; i++) {
+      if (i > 0) {
+        cumM += haversineMeters(
+          sampled[i - 1][0],
+          sampled[i - 1][1],
+          sampled[i][0],
+          sampled[i][1]
+        );
+      }
+      result.push({ lat: sampled[i][0], lon: sampled[i][1], cumM });
+    }
+    return result;
+  }
+
+  function projectPoiOntoRoute(lat, lon, routeSamples) {
+    if (!routeSamples || routeSamples.length === 0) {
+      return { routeKm: 0, detourMeters: 0 };
+    }
+    let bestDetourM = Infinity;
+    let bestRouteM = 0;
+    for (let i = 0; i < routeSamples.length; i++) {
+      const s = routeSamples[i];
+      const d = haversineMeters(lat, lon, s.lat, s.lon);
+      if (d < bestDetourM) {
+        bestDetourM = d;
+        bestRouteM = s.cumM;
+      }
+    }
+    return {
+      routeKm: bestRouteM / 1000,
+      detourMeters: Math.round(bestDetourM)
+    };
+  }
+
+  function parseOverpassPoiElement(el, routeSamples) {
+    const tags = el?.tags || {};
+    const lat = typeof el.lat === 'number' ? el.lat : el.center?.lat;
+    const lon = typeof el.lon === 'number' ? el.lon : el.center?.lon;
+    if (typeof lat !== 'number' || typeof lon !== 'number') return null;
+
+    let category = null;
+    if (tags.amenity === 'charging_station') {
+      category = 'ev';
+    } else if (tags.amenity === 'fuel') {
+      category = 'fuel';
+    } else if (
+      tags.highway === 'rest_area' ||
+      tags.highway === 'services' ||
+      tags.amenity === 'rest_area' ||
+      tags.amenity === 'services'
+    ) {
+      category = 'rest';
+    }
+    if (!category) return null;
+
+    const defaultLabel =
+      category === 'ev'
+        ? 'EV Şarj İstasyonu'
+        : category === 'fuel'
+          ? 'Akaryakıt İstasyonu'
+          : 'Dinlenme Tesisi';
+
+    const primaryName = (
+      tags.operator ||
+      tags.brand ||
+      tags.network ||
+      tags.name ||
+      defaultLabel
+    ).trim();
+    const extraName =
+      tags.name &&
+      tags.name.trim().toLocaleLowerCase('tr-TR') !==
+        primaryName.toLocaleLowerCase('tr-TR')
+        ? tags.name.trim()
+        : '';
+    const displayName = extraName ? `${primaryName} · ${extraName}` : primaryName;
+
+    const badges = [];
+    if (category === 'ev') {
+      const hasCcs =
+        (tags['socket:type2_combo'] && tags['socket:type2_combo'] !== 'no') ||
+        (tags['socket:ccs'] && tags['socket:ccs'] !== 'no');
+      if (hasCcs) {
+        const ccsPower =
+          tags['socket:type2_combo:output'] ||
+          tags['socket:ccs:output'] ||
+          tags['charging_station:output'] ||
+          tags.output ||
+          '';
+        badges.push(ccsPower ? `CCS2 ${ccsPower}` : 'CCS2 (DC)');
+      }
+
+      if (tags['socket:type2'] && tags['socket:type2'] !== 'no') {
+        const t2Power = tags['socket:type2:output'] || '';
+        badges.push(t2Power ? `Type 2 ${t2Power}` : 'Type 2 (AC)');
+      }
+
+      if (tags['socket:chademo'] && tags['socket:chademo'] !== 'no') {
+        badges.push('CHAdeMO');
+      }
+
+      if (tags.capacity) {
+        badges.push(`${tags.capacity} Soket`);
+      }
+
+      if (badges.length === 0) {
+        badges.push('EV Şarj');
+      }
+    } else {
+      if (
+        tags.brand &&
+        tags.brand.trim().toLocaleLowerCase('tr-TR') !==
+          primaryName.toLocaleLowerCase('tr-TR')
+      ) {
+        badges.push(tags.brand.trim());
+      }
+      if (tags.opening_hours === '24/7') {
+        badges.push('24 Saat Açık');
+      }
+      if (
+        tags.shop ||
+        tags.convenience === 'yes' ||
+        tags['fuel:shop'] === 'yes'
+      ) {
+        badges.push('Market');
+      }
+      if (
+        tags.cafe === 'yes' ||
+        tags.restaurant === 'yes' ||
+        tags.food === 'yes' ||
+        tags.highway === 'services' ||
+        tags.amenity === 'services'
+      ) {
+        badges.push('Kafe / Mola');
+      }
+      if (tags.toilets === 'yes') {
+        badges.push('WC');
+      }
+    }
+
+    const { routeKm, detourMeters } = projectPoiOntoRoute(lat, lon, routeSamples);
+
+    return {
+      id: `${el.type || 'n'}_${el.id}`,
+      lat,
+      lon,
+      category,
+      name: displayName,
+      shortName: primaryName,
+      badges,
+      routeKm,
+      detourMeters
+    };
+  }
+
+  async function fetchOverpassCorridorPois(coords) {
+    const samplePts = sampleRouteForOverpass(coords, CORRIDOR_MAX_SAMPLE_PTS);
+    if (samplePts.length === 0) return [];
+
+    const coordCsv = samplePts
+      .map((p) => `${p[0].toFixed(5)},${p[1].toFixed(5)}`)
+      .join(',');
+
+    const ql =
+      `[out:json][timeout:20];` +
+      `(` +
+      `nwr["amenity"="charging_station"](around:${CORRIDOR_RADIUS_M},${coordCsv});` +
+      `nwr["amenity"="fuel"](around:${CORRIDOR_RADIUS_M},${coordCsv});` +
+      `nwr["highway"~"^(rest_area|services)$"](around:${CORRIDOR_RADIUS_M},${coordCsv});` +
+      `nwr["amenity"~"^(rest_area|services)$"](around:${CORRIDOR_RADIUS_M},${coordCsv});` +
+      `);` +
+      `out center 180;`;
+
+    const postOverpass = async (endpoint) => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 16000);
+      try {
+        const resp = await fetch(endpoint, {
+          method: 'POST',
+          signal: controller.signal,
+          headers: {
+            'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
+            Accept: 'application/json'
+          },
+          body: `data=${encodeURIComponent(ql)}`
+        });
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        return await resp.json();
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+
+    let json = null;
+    try {
+      json = await postOverpass(OVERPASS_PRIMARY_URL);
+    } catch (_) {
+      json = await postOverpass(OVERPASS_FALLBACK_URL);
+    }
+
+    const elements = Array.isArray(json?.elements) ? json.elements : [];
+    const routeSamples = buildRouteCumulativeSamples(coords, 160);
+    const parsed = [];
+
+    for (const el of elements) {
+      const poi = parseOverpassPoiElement(el, routeSamples);
+      if (!poi) continue;
+      // 40 m içindeki aynı kategori çift kayıtları (node+way) tekilleştir
+      const dup = parsed.some(
+        (existing) =>
+          existing.category === poi.category &&
+          haversineMeters(existing.lat, existing.lon, poi.lat, poi.lon) < 40
+      );
+      if (!dup) parsed.push(poi);
+    }
+
+    parsed.sort((a, b) => a.routeKm - b.routeKm);
+    return parsed;
+  }
+
+  function showCorridorPoiCard(poi) {
+    if (!poi || !corridorPoiCardEl) return;
+    corridorSelectedPoi = poi;
+
+    const catText =
+      poi.category === 'ev'
+        ? '⚡ EV Şarj'
+        : poi.category === 'fuel'
+          ? '⛽ Akaryakıt'
+          : '☕ Dinlenme Tesisi';
+
+    if (poiCardCatEl) {
+      poiCardCatEl.textContent = catText;
+      poiCardCatEl.dataset.cat = poi.category;
+    }
+    if (poiCardNameEl) poiCardNameEl.textContent = poi.name;
+
+    const detourText =
+      poi.detourMeters <= 120
+        ? 'Rota üzerinde'
+        : `+${poi.detourMeters} m sapma`;
+    if (poiCardDistEl) {
+      poiCardDistEl.textContent = `${poi.routeKm.toFixed(1)} km sonra · ${detourText}`;
+    }
+
+    if (poiCardBadgesEl) {
+      poiCardBadgesEl.innerHTML = poi.badges
+        .map((b) => `<span class="corridor-meta-badge">${escapeHtml(b)}</span>`)
+        .join('');
+    }
+
+    if (poiCardNoteEl) {
+      poiCardNoteEl.hidden = poi.category !== 'ev';
+    }
+
+    corridorPoiCardEl.hidden = false;
+
+    if (corridorPoiStripEl) {
+      corridorPoiStripEl
+        .querySelectorAll('.corridor-strip-item')
+        .forEach((btn) => {
+          btn.classList.toggle('is-selected', btn.dataset.poiId === poi.id);
+        });
+    }
+
+    if (navMap) {
+      pauseNavAutoFollow();
+      runProgrammaticMapAction(() => {
+        navMap.setView([poi.lat, poi.lon], Math.max(navMap.getZoom(), 14.5), {
+          animate: true
+        });
+      });
+    }
+  }
+
+  function renderCorridorMarkersAndStrip() {
+    clearCorridorMapPins();
+    if (!corridorOpen || !navMap || typeof L === 'undefined') return;
+
+    const allItems = Array.isArray(corridorCache.items) ? corridorCache.items : [];
+    const filtered =
+      corridorActiveCategory === 'all'
+        ? allItems
+        : allItems.filter((item) => item.category === corridorActiveCategory);
+
+    corridorLayerGroup = L.layerGroup().addTo(navMap);
+
+    for (const poi of filtered) {
+      const symbol =
+        poi.category === 'ev' ? '⚡' : poi.category === 'fuel' ? '⛽' : '☕';
+      const pinClass =
+        poi.category === 'ev'
+          ? 'corridor-pin-ev'
+          : poi.category === 'fuel'
+            ? 'corridor-pin-fuel'
+            : 'corridor-pin-rest';
+
+      L.marker([poi.lat, poi.lon], {
+        icon: L.divIcon({
+          className: 'corridor-pin-marker',
+          html: `<div class="corridor-pin ${pinClass}">${symbol}</div>`,
+          iconSize: [28, 28],
+          iconAnchor: [14, 14]
+        }),
+        zIndexOffset: 380
+      })
+        .on('click', () => showCorridorPoiCard(poi))
+        .addTo(corridorLayerGroup);
+    }
+
+    if (corridorPoiStripEl) {
+      if (filtered.length === 0) {
+        corridorPoiStripEl.innerHTML =
+          '<span class="corridor-strip-empty">Bu kategoride rota koridorunda tesis bulunamadı.</span>';
+      } else {
+        corridorPoiStripEl.innerHTML = filtered
+          .map((poi) => {
+            const sym =
+              poi.category === 'ev' ? '⚡' : poi.category === 'fuel' ? '⛽' : '☕';
+            const sel =
+              corridorSelectedPoi && corridorSelectedPoi.id === poi.id
+                ? ' is-selected'
+                : '';
+            return (
+              `<button type="button" class="corridor-strip-item${sel}" data-poi-id="${escapeHtml(poi.id)}">` +
+                `<span>${sym}</span>` +
+                `<span>${escapeHtml(poi.shortName)}</span>` +
+                `<span>· ${poi.routeKm.toFixed(1)} km</span>` +
+              `</button>`
+            );
+          })
+          .join('');
+      }
+    }
+  }
+
+  async function openCorridorScanner() {
+    if (!navActive || navRouteCoords.length < 2 || isTripReplay) return;
+
+    corridorOpen = true;
+    if (corridorFilterBarEl) corridorFilterBarEl.hidden = false;
+    updateCorridorButtonVisibility();
+
+    const routeKey = getRouteCorridorKey();
+    if (corridorCache.key === routeKey && Array.isArray(corridorCache.items)) {
+      renderCorridorMarkersAndStrip();
+      return;
+    }
+
+    if (!navigator.onLine) {
+      if (corridorPoiStripEl) {
+        corridorPoiStripEl.innerHTML =
+          '<span class="corridor-strip-empty">Çevrimdışı modda koridor taraması yapılamıyor.</span>';
+      }
+      return;
+    }
+
+    if (corridorIsLoading) return;
+    corridorIsLoading = true;
+    if (corridorPoiStripEl) {
+      corridorPoiStripEl.innerHTML =
+        '<span class="corridor-strip-empty">Rota koridoru taranıyor...</span>';
+    }
+
+    try {
+      const items = await fetchOverpassCorridorPois(navRouteCoords);
+      corridorCache = { key: routeKey, items };
+      if (corridorOpen) {
+        renderCorridorMarkersAndStrip();
+      }
+    } catch (_) {
+      if (corridorOpen && corridorPoiStripEl) {
+        corridorPoiStripEl.innerHTML =
+          '<span class="corridor-strip-empty">Tesis servisine ulaşılamadı. Tekrar deneyin.</span>';
+      }
+    } finally {
+      corridorIsLoading = false;
+    }
+  }
+
+  function addCorridorPoiAsWaypoint(poi) {
+    if (!poi || !navDestination) return;
+    activeWaypoint = {
+      lat: poi.lat,
+      lon: poi.lon,
+      name: poi.name,
+      category: poi.category
+    };
+    closeCorridorScanner(true);
+    updateNavWaypointUi();
+    startNavigationTo(navDestination.lat, navDestination.lon, navDestination.name);
+  }
+
+  function removeActiveWaypoint() {
+    if (!activeWaypoint) return;
+    activeWaypoint = null;
+    updateNavWaypointUi();
+    if (navDestination) {
+      startNavigationTo(navDestination.lat, navDestination.lon, navDestination.name);
+    }
+  }
+
+  function setupCorridorScanner() {
+    if (btnNavCorridor) {
+      btnNavCorridor.addEventListener('click', () => {
+        if (corridorOpen) {
+          closeCorridorScanner(false);
+        } else {
+          openCorridorScanner();
+        }
+      });
+    }
+
+    if (btnCorridorClose) {
+      btnCorridorClose.addEventListener('click', () => {
+        closeCorridorScanner(false);
+      });
+    }
+
+    if (corridorFilterBarEl) {
+      corridorFilterBarEl.addEventListener('click', (e) => {
+        const chip = e.target.closest('.corridor-chip');
+        if (!chip) return;
+        const cat = chip.dataset.corridorCat || 'all';
+        corridorActiveCategory = cat;
+        corridorFilterBarEl
+          .querySelectorAll('.corridor-chip')
+          .forEach((btn) => btn.classList.toggle('is-active', btn === chip));
+        hideCorridorPoiCard();
+        renderCorridorMarkersAndStrip();
+      });
+    }
+
+    if (corridorPoiStripEl) {
+      corridorPoiStripEl.addEventListener('click', (e) => {
+        const itemBtn = e.target.closest('.corridor-strip-item');
+        if (!itemBtn || !Array.isArray(corridorCache.items)) return;
+        const found = corridorCache.items.find(
+          (p) => p.id === itemBtn.dataset.poiId
+        );
+        if (found) showCorridorPoiCard(found);
+      });
+    }
+
+    if (btnPoiCardClose) {
+      btnPoiCardClose.addEventListener('click', hideCorridorPoiCard);
+    }
+
+    if (btnPoiAddWaypoint) {
+      btnPoiAddWaypoint.addEventListener('click', () => {
+        if (corridorSelectedPoi) {
+          addCorridorPoiAsWaypoint(corridorSelectedPoi);
+        }
+      });
+    }
+
+    if (btnPoiOpenGmaps) {
+      btnPoiOpenGmaps.addEventListener('click', () => {
+        if (!corridorSelectedPoi) return;
+        const destStr = `${corridorSelectedPoi.lat.toFixed(6)},${corridorSelectedPoi.lon.toFixed(6)}`;
+        const url = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(destStr)}&travelmode=driving`;
+        const win = window.open(url, '_blank', 'noopener,noreferrer');
+        if (!win) window.location.href = url;
+      });
+    }
+
+    if (btnNavRemoveWaypoint) {
+      btnNavRemoveWaypoint.addEventListener('click', removeActiveWaypoint);
+    }
   }
 
   // ===== Otomatik Aktif Oturum Koruma (localStorage Yedekleme & Geri Yükleme) =====
@@ -6270,6 +6907,7 @@
     initSpeedGauge();
     setupElevationProfile();
     setupNavigation();
+    setupCorridorScanner();
     setupTripsPage();
     setupGpxAndReplayControls();
     setupWeatherPage();

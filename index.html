@@ -20,7 +20,7 @@
 
   <title>Telemetrix</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
-  <link rel="stylesheet" href="style.css?v=29">
+  <link rel="stylesheet" href="style.css?v=30">
 </head>
 <body>
   <div class="app" id="app">
@@ -798,6 +798,41 @@
 
       <div class="np-map-status" id="nav-map-status" role="status" hidden></div>
 
+      <!-- Rota Koridoru Tarama Butonu (Yalnızca Aktif Rotada Görünür) -->
+      <button type="button" class="np-corridor-btn" id="nav-corridor-btn" aria-pressed="false" hidden>
+        <span>⚡ Şarj &amp; Mola</span>
+      </button>
+
+      <!-- Koridor Kategori Filtre Çubuğu -->
+      <div class="corridor-filter-bar" id="corridor-filter-bar" hidden>
+        <div class="corridor-filter-row">
+          <button type="button" class="corridor-chip is-active" data-corridor-cat="all">Tümü</button>
+          <button type="button" class="corridor-chip" data-corridor-cat="ev">⚡ EV Şarj</button>
+          <button type="button" class="corridor-chip" data-corridor-cat="fuel">⛽ Akaryakıt</button>
+          <button type="button" class="corridor-chip" data-corridor-cat="rest">☕ Dinlenme</button>
+          <button type="button" class="corridor-close-btn" id="btn-corridor-close" aria-label="Koridor taramasını kapat">✕</button>
+        </div>
+        <div class="corridor-poi-strip" id="corridor-poi-strip"></div>
+      </div>
+
+      <!-- İstasyon / Mola Detay Kartı -->
+      <div class="corridor-poi-card" id="corridor-poi-card" hidden>
+        <div class="corridor-poi-head">
+          <div class="corridor-poi-title-wrap">
+            <span class="corridor-poi-cat" id="poi-card-cat">EV Şarj</span>
+            <h4 class="corridor-poi-name" id="poi-card-name">-</h4>
+          </div>
+          <button type="button" class="corridor-close-btn" id="btn-poi-card-close" aria-label="Detayı kapat">✕</button>
+        </div>
+        <div class="corridor-poi-dist" id="poi-card-dist">0.0 km sonra · Rota üzerinde</div>
+        <div class="corridor-poi-badges" id="poi-card-badges"></div>
+        <p class="corridor-poi-note" id="poi-card-note" hidden>OpenStreetMap topluluk verisidir; canlı doluluk göstermez.</p>
+        <div class="corridor-poi-actions">
+          <button type="button" class="corridor-action-btn corridor-action-primary" id="btn-poi-add-waypoint">+ Rotaya Ara Durak Ekle</button>
+          <button type="button" class="corridor-action-btn" id="btn-poi-open-gmaps">Google Haritalar'da Aç</button>
+        </div>
+      </div>
+
       <button type="button" class="np-recenter-btn" id="nav-recenter-btn" aria-label="Yeniden ortala" hidden>
         <svg class="icon icon-outline" viewBox="0 0 24 24" aria-hidden="true">
           <circle cx="12" cy="12" r="3"/>
@@ -814,6 +849,10 @@
 
     <!-- Alt Kokpit Bilgi Paneli (Rota Aktifken) -->
     <div class="np-bottom-panel" id="nav-bottom-panel" hidden>
+      <div class="np-waypoint-bar" id="nav-waypoint-bar" hidden>
+        <span class="np-waypoint-text" id="nav-waypoint-text">Ara Durak: -</span>
+        <button type="button" class="np-waypoint-remove-btn" id="btn-nav-remove-waypoint">Ara Durağı Kaldır</button>
+      </div>
       <div class="np-summary-grid">
         <div class="np-summary-item">
           <span class="np-summary-label">MESAFE</span>
@@ -938,6 +977,6 @@
   </div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" defer crossorigin=""></script>
-  <script src="app.js?v=29" defer></script>
+  <script src="app.js?v=30" defer></script>
 </body>
 </html>
