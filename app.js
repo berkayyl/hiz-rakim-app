@@ -14,6 +14,7 @@
   const SESSION_BACKUP_INTERVAL_MS = 3000; // Her 3 saniyede bir aktif oturum yedekleme
   const NAV_VOICE_STORAGE_KEY = 'telemetrix_nav_voice';
   const NAV_HEADING_UP_STORAGE_KEY = 'telemetrix_nav_heading_up';
+  const NAV_25D_STORAGE_KEY = 'telemetrix_is_25d';
   const NAV_HEADING_MIN_SPEED_KMH = 3; // 3 km/s altında haritayı döndürme
   const NAV_HEADING_MIN_DIST_M = 6; // Bearing hesabı için minimum 6 m hareket
   const NAV_HEADING_DEADBAND_DEG = 4; // 4 dereceden küçük mikro sapmaları yok say
@@ -186,6 +187,7 @@
   const navTurnPrimaryEl = document.getElementById('nav-turn-primary');
   const navTurnRoadEl = document.getElementById('nav-turn-road');
   const navMapEl = document.getElementById('nav-map');
+  const mapHorizonVignetteEl = document.getElementById('map-horizon-vignette');
   const navMapStatusEl = document.getElementById('nav-map-status');
   const btnNavCorridor = document.getElementById('nav-corridor-btn');
   const corridorFilterBarEl = document.getElementById('corridor-filter-bar');
@@ -201,6 +203,8 @@
   const btnPoiAddWaypoint = document.getElementById('btn-poi-add-waypoint');
   const btnPoiOpenGmaps = document.getElementById('btn-poi-open-gmaps');
   const btnNavRecenter = document.getElementById('nav-recenter-btn');
+  const btnNavPerspective = document.getElementById('nav-perspective-btn');
+  const navPerspectiveLabelEl = document.getElementById('nav-perspective-label');
   const btnNavHeading = document.getElementById('nav-heading-btn');
   const navHeadingNeedleEl = document.getElementById('nav-heading-needle');
   const navHeadingLabelEl = document.getElementById('nav-heading-label');
@@ -331,6 +335,7 @@
   let navRouteGlow = null;
   let isNavAutoFollow = true;
   let isHeadingUp = false;
+  let is25DEnabled = true;
   let currentHeadingDeg = null;
   let smoothedHeadingDeg = null;
   let lastHeadingGpsPoint = null;
@@ -3440,10 +3445,10 @@
     // Oynatıcı araç oku
     replayVehicleMarker = L.marker([first.lat, first.lon], {
       icon: L.divIcon({
-        className: 'nav-vehicle-marker',
-        html: buildVehicleMarkerHtml(0),
-        iconSize: [30, 30],
-        iconAnchor: [15, 15]
+        className: 'nav-vehicle-marker user-location-marker',
+        html: buildVehicleMarkerHtml(0, first.speed || 0),
+        iconSize: [56, 56],
+        iconAnchor: [28, 28]
       }),
       zIndexOffset: 600
     }).addTo(replayLayerGroup);
@@ -3485,10 +3490,12 @@
     if (navBottomPanelEl) navBottomPanelEl.hidden = true;
     if (navSpeedBadgeEl) navSpeedBadgeEl.hidden = true;
     if (btnNavRecenter) btnNavRecenter.hidden = true;
+    if (btnNavPerspective) btnNavPerspective.hidden = true;
     if (btnNavHeading) btnNavHeading.hidden = true;
     if (btnNavCorridor) btnNavCorridor.hidden = true;
     closeCorridorScanner(false);
     resetNavMapToNorth();
+    updateMapPerspective();
     if (btnNavVoice) btnNavVoice.hidden = true;
     if (navPageTitleEl) navPageTitleEl.textContent = 'TELEMETRİ İNCELEME';
     if (navBackLabelEl) {
@@ -3559,6 +3566,7 @@
     if (replayScorecardEl) replayScorecardEl.hidden = true;
     if (replayPlayerEl) replayPlayerEl.hidden = true;
     if (navSpeedBadgeEl) navSpeedBadgeEl.hidden = false;
+    if (btnNavPerspective) btnNavPerspective.hidden = false;
     if (btnNavHeading) btnNavHeading.hidden = false;
     if (btnNavVoice) btnNavVoice.hidden = false;
     if (navPageTitleEl) navPageTitleEl.textContent = 'NAVİGASYON';
@@ -3598,8 +3606,11 @@
             if (btnNavRecenter) btnNavRecenter.hidden = true;
             updateNavVehicleMarker(lastCoords.lat, lastCoords.lon, true);
           }
+          updateMapPerspective();
         }
       }, 150);
+    } else {
+      updateMapPerspective();
     }
   }
 
@@ -4182,13 +4193,25 @@
     navMapStatusEl.hidden = false;
   }
 
-  function buildVehicleMarkerHtml(headingDeg) {
+  function getVehicleGlowMetrics(speedKmh) {
+    const spd = Number.isFinite(speedKmh) && speedKmh > 0 ? speedKmh : 0;
+    const factor = Math.min(1, spd / 110);
+    return {
+      glowOpacity: 0.24 + factor * 0.44,
+      haloScale: 0.94 + factor * 0.32
+    };
+  }
+
+  function buildVehicleMarkerHtml(headingDeg, speedKmh = 0) {
     const accent = getActiveAccentColor();
     const rot = Number.isFinite(headingDeg) ? headingDeg : 0;
+    const { glowOpacity, haloScale } = getVehicleGlowMetrics(speedKmh);
     return (
-      `<div class="nav-vehicle-arrow" style="transform:rotate(${rot.toFixed(1)}deg)">` +
-        `<svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true">` +
-          `<circle cx="14" cy="14" r="12" fill="rgba(0,0,0,0.75)" stroke="${accent}" stroke-width="2"/>` +
+      `<div class="nav-vehicle-arrow" style="transform:rotate(${rot.toFixed(1)}deg);--loc-glow-opacity:${glowOpacity.toFixed(2)};--loc-halo-scale:${haloScale.toFixed(2)}">` +
+        `<span class="user-loc-cone" aria-hidden="true"></span>` +
+        `<span class="user-loc-halo" aria-hidden="true"></span>` +
+        `<svg class="user-loc-svg" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true">` +
+          `<circle cx="14" cy="14" r="11.5" fill="rgba(0,0,0,0.82)" stroke="${accent}" stroke-width="2"/>` +
           `<path d="M14 5L20 20L14 16.8L8 20Z" fill="${accent}" stroke="#ffffff" stroke-width="1.2" stroke-linejoin="round"/>` +
         `</svg>` +
       `</div>`
@@ -4226,6 +4249,7 @@
     navPendingZoom = null;
     navPendingZoomSince = 0;
     if (btnNavRecenter) btnNavRecenter.hidden = false;
+    updateMapPerspective();
   }
 
   function applyDynamicNavCamera(lat, lon, forceImmediate = false) {
@@ -4294,6 +4318,33 @@
     if (navHeadingLabelEl) {
       navHeadingLabelEl.textContent = isHeadingUp ? 'Sürüş Yönü' : 'Kuzey';
     }
+  }
+
+  function updatePerspectiveButtonUi(isEngaged) {
+    if (!btnNavPerspective) return;
+    btnNavPerspective.setAttribute('aria-pressed', String(is25DEnabled));
+    btnNavPerspective.dataset.engaged = String(Boolean(isEngaged));
+    if (navPerspectiveLabelEl) {
+      navPerspectiveLabelEl.textContent = is25DEnabled ? '2.5D' : '2D';
+    }
+  }
+
+  function updateMapPerspective() {
+    const shouldBe25D =
+      is25DEnabled === true &&
+      isHeadingUp === true &&
+      isNavAutoFollow === true &&
+      isTripReplay === false &&
+      isCustomStart === false;
+
+    if (navMapEl) {
+      navMapEl.classList.toggle('map-perspective-25d', shouldBe25D);
+    }
+    if (mapHorizonVignetteEl) {
+      mapHorizonVignetteEl.hidden = !shouldBe25D;
+      mapHorizonVignetteEl.classList.toggle('is-active', shouldBe25D);
+    }
+    updatePerspectiveButtonUi(shouldBe25D);
   }
 
   function applyNavHeadingBearing() {
@@ -4460,10 +4511,10 @@
     if (!navVehicleMarker) {
       navVehicleMarker = L.marker([lat, lon], {
         icon: L.divIcon({
-          className: 'nav-vehicle-marker',
-          html: buildVehicleMarkerHtml(screenArrowDeg),
-          iconSize: [30, 30],
-          iconAnchor: [15, 15]
+          className: 'nav-vehicle-marker user-location-marker',
+          html: buildVehicleMarkerHtml(screenArrowDeg, lastRawSpeedKmh),
+          iconSize: [56, 56],
+          iconAnchor: [28, 28]
         }),
         zIndexOffset: 500
       }).addTo(navMap);
@@ -4472,7 +4523,10 @@
       const el = navVehicleMarker.getElement();
       const arrow = el ? el.querySelector('.nav-vehicle-arrow') : null;
       if (arrow) {
+        const { glowOpacity, haloScale } = getVehicleGlowMetrics(lastRawSpeedKmh);
         arrow.style.transform = `rotate(${screenArrowDeg.toFixed(1)}deg)`;
+        arrow.style.setProperty('--loc-glow-opacity', glowOpacity.toFixed(2));
+        arrow.style.setProperty('--loc-halo-scale', haloScale.toFixed(2));
       }
     }
 
@@ -4528,7 +4582,9 @@
       isNavAutoFollow = true;
       if (btnNavRecenter) btnNavRecenter.hidden = true;
       applyDynamicNavCamera(lastCoords.lat, lastCoords.lon, true);
+      applyNavHeadingBearing();
     }
+    updateMapPerspective();
   }
 
   function setCustomStartPoint(lat, lon, name, triggerRoute = true) {
@@ -4536,6 +4592,7 @@
     navCustomStart = { lat, lon, name };
     isNavAutoFollow = false;
     resetNavMapToNorth();
+    updateMapPerspective();
     updateUseGpsButtonState();
     if (navStartInputEl) {
       navStartInputEl.value = name;
@@ -4577,6 +4634,9 @@
       const oldDest = navDestination;
       isCustomStart = true;
       navCustomStart = oldDest;
+      isNavAutoFollow = false;
+      resetNavMapToNorth();
+      updateMapPerspective();
       updateUseGpsButtonState();
       if (navStartInputEl) navStartInputEl.value = navCustomStart.name;
       updateNavStartMarker();
@@ -4612,6 +4672,7 @@
       if (lastCoords) {
         startNavigationTo(movedToDest.lat, movedToDest.lon, movedToDest.name);
       }
+      updateMapPerspective();
     }
   }
 
@@ -4620,13 +4681,19 @@
     if (navRouteLine) navRouteLine.setStyle({ color: accent });
     if (navRouteGlow) navRouteGlow.setStyle({ color: accent });
     if (navVehicleMarker && lastCoords) {
-      const heading = lastValidHeading !== null ? lastValidHeading : 0;
+      const heading =
+        smoothedHeadingDeg !== null
+          ? smoothedHeadingDeg
+          : lastValidHeading !== null
+            ? lastValidHeading
+            : 0;
+      const screenArrowDeg = heading + currentMapBearing;
       navVehicleMarker.setIcon(
         L.divIcon({
-          className: 'nav-vehicle-marker',
-          html: buildVehicleMarkerHtml(heading),
-          iconSize: [30, 30],
-          iconAnchor: [15, 15]
+          className: 'nav-vehicle-marker user-location-marker',
+          html: buildVehicleMarkerHtml(screenArrowDeg, lastRawSpeedKmh),
+          iconSize: [56, 56],
+          iconAnchor: [28, 28]
         })
       );
     }
@@ -4653,8 +4720,8 @@
     if (Array.isArray(coords) && coords.length >= 2) {
       navRouteGlow = L.polyline(coords, {
         color: accent,
-        weight: 10,
-        opacity: 0.22,
+        weight: 11,
+        opacity: 0.24,
         lineCap: 'round',
         lineJoin: 'round'
       }).addTo(navMap);
@@ -4662,7 +4729,7 @@
       navRouteLine = L.polyline(coords, {
         color: accent,
         weight: 5,
-        opacity: 0.94,
+        opacity: 0.96,
         lineCap: 'round',
         lineJoin: 'round'
       }).addTo(navMap);
@@ -4928,6 +4995,7 @@
         isNavAutoFollow = false;
         navNextManeuverDistM = Infinity;
         resetNavMapToNorth();
+        updateMapPerspective();
         if (btnNavRecenter) btnNavRecenter.hidden = false;
         if (navSearchCardEl) navSearchCardEl.hidden = false;
         if (navTurnCardEl) navTurnCardEl.hidden = true;
@@ -4957,6 +5025,7 @@
         if (navTurnCardEl) navTurnCardEl.hidden = false;
         if (navBottomPanelEl) navBottomPanelEl.hidden = false;
         showNavMapStatus('');
+        updateMapPerspective();
 
         drawNavRouteOnMap(navRouteCoords, dest);
         updateNavStartMarker();
@@ -5068,6 +5137,7 @@
     if (navMap && navPageOpen) {
       setTimeout(() => navMap && navMap.invalidateSize(), 120);
     }
+    updateMapPerspective();
   }
 
   function hideNavSearchResults() {
@@ -5340,6 +5410,7 @@
             } else if (lastCoords && isNavAutoFollow && !isCustomStart && !isTripReplay) {
               updateNavVehicleMarker(lastCoords.lat, lastCoords.lon, true);
             }
+            updateMapPerspective();
           }
         }, 280);
       }
@@ -5562,6 +5633,30 @@
     }
     updateHeadingButtonUi();
 
+    try {
+      const saved25D = window.localStorage.getItem(NAV_25D_STORAGE_KEY);
+      if (saved25D === 'false') {
+        is25DEnabled = false;
+      } else {
+        is25DEnabled = true;
+      }
+    } catch (_) {
+      is25DEnabled = true;
+    }
+    updateMapPerspective();
+
+    if (btnNavPerspective) {
+      btnNavPerspective.addEventListener('click', () => {
+        is25DEnabled = !is25DEnabled;
+        try {
+          window.localStorage.setItem(NAV_25D_STORAGE_KEY, String(is25DEnabled));
+        } catch (_) {
+          // Sessizce geç
+        }
+        updateMapPerspective();
+      });
+    }
+
     if (btnNavHeading) {
       btnNavHeading.addEventListener('click', () => {
         isHeadingUp = !isHeadingUp;
@@ -5587,6 +5682,7 @@
             updateNavVehicleMarker(lastCoords.lat, lastCoords.lon, false);
           }
         }
+        updateMapPerspective();
       });
     }
 
@@ -5599,6 +5695,7 @@
           applyNavHeadingBearing();
           updateNavVehicleMarker(lastCoords.lat, lastCoords.lon, true);
         }
+        updateMapPerspective();
       });
     }
 

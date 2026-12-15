@@ -20,7 +20,7 @@
 
   <title>Telemetrix</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
-  <link rel="stylesheet" href="style.css?v=31">
+  <link rel="stylesheet" href="style.css?v=32">
 </head>
 <body>
   <div class="app" id="app">
@@ -795,6 +795,7 @@
     <!-- Koyu Harita Alanı -->
     <div class="np-map-wrap">
       <div class="np-map" id="nav-map" aria-label="Navigasyon haritası"></div>
+      <div class="map-horizon-vignette" id="map-horizon-vignette" aria-hidden="true" hidden></div>
 
       <div class="np-map-status" id="nav-map-status" role="status" hidden></div>
 
@@ -840,6 +841,14 @@
             <path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>
           </svg>
           <span>Yeniden Ortala</span>
+        </button>
+
+        <button type="button" class="np-perspective-btn" id="nav-perspective-btn" aria-pressed="true" aria-label="2.5D sürüş perspektifi" title="2.5D / 2D Sürüş Perspektifi">
+          <svg class="icon icon-outline np-perspective-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M5 18L8.5 6h7L19 18H5z"/>
+            <path d="M12 6v12"/>
+          </svg>
+          <span id="nav-perspective-label">2.5D</span>
         </button>
 
         <button type="button" class="np-heading-btn" id="nav-heading-btn" aria-pressed="false" aria-label="Harita yönü modu" title="Kuzey Sabit / Sürüş Yönü">
@@ -988,6 +997,6 @@
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" defer crossorigin=""></script>
   <script src="https://unpkg.com/leaflet-rotate@0.2.8/dist/leaflet-rotate-src.js" defer crossorigin=""></script>
-  <script src="app.js?v=31" defer></script>
+  <script src="app.js?v=32" defer></script>
 </body>
 </html>
